@@ -8,9 +8,13 @@ Handles:
 - Training history tracking
 """
 
+import contextlib
 import json
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
+from types import TracebackType
 from typing import Any, Dict, Optional
 
 import pandas as pd
@@ -30,6 +34,97 @@ class TrainMetricRow(BaseModel, extra="forbid"):
 
 class EvalMetricRow(BaseModel, extra="forbid"):
     pass
+
+
+class MetricsSink(ABC):
+    def __init__(self, config: Dict[str, Any]):
+        self.config = config
+
+    def __enter__(self) -> "MetricsSink":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        pass
+
+    @abstractmethod
+    def append_metrics(
+        self, train_row: TrainMetricRow, eval_row: EvalMetricRow
+    ) -> None: ...
+
+
+class JsonlMetricsSink(MetricsSink):
+    def __init__(self, config: Dict[str, Any]):
+        super().__init__(config)
+        self.path = (
+            Path(config["experiments_dir"])
+            / config["experiment_name"]
+            / "metrics.jsonl"
+        )
+
+    def append_metrics(
+        self, train_row: TrainMetricRow, eval_row: EvalMetricRow
+    ) -> None:
+        train_fields = train_row.model_dump(mode="json")
+        eval_fields = eval_row.model_dump(mode="json")
+        assert train_fields.keys().isdisjoint(eval_fields), (
+            "train/eval metric field name collision"
+        )
+        line = {
+            "experiment_name": self.config["experiment_name"],
+            **train_fields,
+            **eval_fields,
+        }
+        with open(self.path, "a") as f:
+            f.write(json.dumps(line) + "\n")
+
+
+class WandbMetricsSink(MetricsSink):
+    def __init__(self, config: Dict[str, Any]):
+        super().__init__(config)
+        self.run: Any = None
+
+    def __enter__(self) -> "WandbMetricsSink":
+        import wandb
+
+        self.run = wandb.init(
+            project=self.config["wandb_project"],
+            entity=self.config["wandb_entity"] or None,
+            name=self.config["experiment_name"],
+            config=self.config,
+            tags=[self.config["tag"]] if self.config.get("tag") else [],
+            dir=str(
+                Path(self.config["experiments_dir"]) / self.config["experiment_name"]
+            ),
+        )
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if self.run is not None:
+            self.run.finish(exit_code=0 if exc_type is None else 1)
+            self.run = None
+
+    def append_metrics(
+        self, train_row: TrainMetricRow, eval_row: EvalMetricRow
+    ) -> None:
+        train_fields = train_row.model_dump(mode="json")
+        eval_fields = eval_row.model_dump(mode="json")
+        self.run.log(
+            {f"train/{k}": v for k, v in train_fields.items()}
+            | {f"eval/{k}": v for k, v in eval_fields.items()}
+        )
+
+
+MetricsSinkFactory = Callable[[Dict[str, Any]], MetricsSink]
 
 
 class ExperimentManager:
@@ -54,6 +149,7 @@ class ExperimentManager:
         experiment_name: str,
         experiment_id: str,
         config: Dict[str, Any],
+        sinks: list[MetricsSink],
     ):
         """
         Args:
@@ -61,6 +157,7 @@ class ExperimentManager:
             experiment_name: Experiment directory name
             experiment_id: The experiment's generated id
             config: Experiment configuration
+            sinks: Destinations for metric rows
         """
         self.experiment_id = experiment_id
         self.experiment_name = experiment_name
@@ -70,13 +167,15 @@ class ExperimentManager:
         self.plot_dir = self.exp_dir / "plots"
 
         self.config_path = self.exp_dir / "config.json"
-        self.metrics_path = self.exp_dir / "metrics.jsonl"
         self._config = config
+        self.sinks = sinks
+        self._stack: contextlib.ExitStack | None = None
 
     @classmethod
     def create(
         cls,
         config: Dict[str, Any],
+        sink_factories: Sequence[MetricsSinkFactory],
         experiments_dir: str | Path = "experiments",
         experiment_name: str | None = None,
     ) -> "ExperimentManager":
@@ -85,6 +184,7 @@ class ExperimentManager:
 
         Args:
             config: Experiment configuration
+            sink_factories: Constructors for the metric sinks, each called with config
             experiments_dir: Root directory for all experiments (default: experiments/)
             experiment_name: Experiment directory name (defaults to the generated id)
         """
@@ -101,7 +201,8 @@ class ExperimentManager:
             "created_at": datetime.now().isoformat(),
             "git": git_revision(),
         }
-        manager = cls(experiments_dir, experiment_name, experiment_id, config)
+        sinks = [factory(config) for factory in sink_factories]
+        manager = cls(experiments_dir, experiment_name, experiment_id, config, sinks)
 
         # Create directory structure
         for dir_path in [manager.checkpoint_dir, manager.plot_dir]:
@@ -123,12 +224,29 @@ class ExperimentManager:
         if not config_path.exists():
             raise FileNotFoundError(f"Config not found: {config_path}")
         config = json.loads(config_path.read_text())
-        return cls(experiments_dir, experiment_name, config["experiment_id"], config)
+        return cls(
+            experiments_dir, experiment_name, config["experiment_id"], config, []
+        )
 
     @property
     def config(self) -> Dict[str, Any]:
         """The experiment configuration (set by `create` or `load`)."""
         return self._config
+
+    def __enter__(self) -> "ExperimentManager":
+        self._stack = contextlib.ExitStack()
+        for sink in self.sinks:
+            self._stack.enter_context(sink)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
+        assert self._stack is not None
+        return self._stack.__exit__(exc_type, exc_value, traceback)
 
     def save_model(
         self,
@@ -198,16 +316,8 @@ class ExperimentManager:
     def append_metrics(
         self, train_row: TrainMetricRow, eval_row: EvalMetricRow
     ) -> None:
-        """Merge a train and eval row into one metrics.jsonl line, tagged with the
-        experiment name."""
-        train_fields = train_row.model_dump(mode="json")
-        eval_fields = eval_row.model_dump(mode="json")
-        assert train_fields.keys().isdisjoint(eval_fields), (
-            "train/eval metric field name collision"
-        )
-        line = {"experiment_name": self.experiment_name, **train_fields, **eval_fields}
-        with open(self.metrics_path, "a") as f:
-            f.write(json.dumps(line) + "\n")
+        for sink in self.sinks:
+            sink.append_metrics(train_row, eval_row)
 
     def __repr__(self) -> str:
         return f"ExperimentManager('{self.experiment_name}', dir='{self.exp_dir}')"

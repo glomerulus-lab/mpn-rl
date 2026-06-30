@@ -4,7 +4,7 @@ import random
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 import neurogym  # noqa: F401 — registers NeuroGym environments
 import numpy as np
@@ -12,7 +12,6 @@ import torch
 import torch.nn.functional as F
 import tqdm
 import tyro
-import wandb
 import yaml
 from pydantic import BaseModel, Field
 
@@ -21,7 +20,14 @@ import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / 
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper
 from mpn_rl.evaluation import evaluate_actorcritic, evaluate_supervised
-from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
+from mpn_rl.experiment import (
+    EvalMetricRow,
+    ExperimentManager,
+    JsonlMetricsSink,
+    MetricsSinkFactory,
+    TrainMetricRow,
+    WandbMetricsSink,
+)
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.models.supervised import SupervisedNet
 from mpn_rl.oracle_agents import get_oracle_reward
@@ -243,11 +249,14 @@ class A2CTrainMetricRow(TrainMetricRow):
     frame: int
     episode: int
     loss: float
+    critic_loss: float
+    ep_reward: float
     length: int
 
 
 class A2CEvalMetricRow(EvalMetricRow):
     reward: float
+    reward_std: float
     oracle_reward: float
     pct_oracle: float | None
 
@@ -262,11 +271,30 @@ class SupervisedEvalMetricRow(EvalMetricRow):
     accuracy: float
 
 
-def train_neurogym(args: TrainConfig):
-    if isinstance(args.algorithm, SupervisedConfig):
-        train_supervised(args)
-    else:
-        train_a2c(args)
+def train_neurogym(args: TrainConfig) -> None:
+    env_kwargs = {}
+    if args.env_config:
+        with open(args.env_config) as f:
+            env_kwargs = json.load(f)
+
+    config = args.model_dump()
+    # Keep config.json flat: readers still expect top-level model/algorithm fields.
+    config.update(config.pop("model"))
+    config.update(config.pop("algorithm"))
+    config["command"] = "train-neurogym"
+    config["env_kwargs"] = env_kwargs
+
+    sink_factories: list[MetricsSinkFactory] = [JsonlMetricsSink]
+    if args.wandb:
+        sink_factories.append(WandbMetricsSink)
+
+    with ExperimentManager.create(
+        config, sink_factories, args.experiments_dir, args.experiment_name
+    ) as exp_manager:
+        if isinstance(args.algorithm, SupervisedConfig):
+            train_supervised(args, exp_manager, env_kwargs)
+        else:
+            train_a2c(args, exp_manager, env_kwargs)
 
 
 def _masked_cross_entropy(
@@ -288,7 +316,9 @@ def _l1_penalty(model: torch.nn.Module) -> torch.Tensor:
     )
 
 
-def train_supervised(args: TrainConfig):
+def train_supervised(
+    args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
+) -> None:
     """Train on a NeuroGym env with per-timestep supervised cross-entropy.
 
     Assembles fixed-length sequences, rolls recurrent state across trials within a
@@ -302,22 +332,6 @@ def train_supervised(args: TrainConfig):
     print("Training with supervised cross-entropy on NeuroGym")
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
-
-    env_kwargs = {}
-    if args.env_config:
-        with open(args.env_config) as f:
-            env_kwargs = json.load(f)
-
-    config = args.model_dump()
-    # Keep config.json flat: readers still expect top-level model/algorithm fields.
-    config.update(config.pop("model"))
-    config.update(config.pop("algorithm"))
-    config["command"] = "train-neurogym"
-    config["env_kwargs"] = env_kwargs
-
-    exp_manager = ExperimentManager.create(
-        config, args.experiments_dir, args.experiment_name
-    )
     print(f"Experiment: {exp_manager.experiment_name}")
     print(f"Directory:  {exp_manager.exp_dir}\n")
 
@@ -447,7 +461,9 @@ def train_supervised(args: TrainConfig):
     print("=" * 60)
 
 
-def train_a2c(args: TrainConfig):
+def train_a2c(
+    args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
+) -> None:
     """Train on NeuroGym env using episode-based A2C with full BPTT.
 
     Uses ActorCriticNet (matching the example repo architecture) for proper
@@ -463,34 +479,8 @@ def train_a2c(args: TrainConfig):
     print("Training with A2C + BPTT on NeuroGym")
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
-
-    env_kwargs = {}
-    if args.env_config:
-        with open(args.env_config) as f:
-            env_kwargs = json.load(f)
-
-    config = args.model_dump()
-    # Keep config.json flat: readers still expect top-level model/algorithm fields.
-    config.update(config.pop("model"))
-    config.update(config.pop("algorithm"))
-    config["command"] = "train-neurogym"
-    config["env_kwargs"] = env_kwargs
-
-    exp_manager = ExperimentManager.create(
-        config, args.experiments_dir, args.experiment_name
-    )
     print(f"Experiment: {exp_manager.experiment_name}")
     print(f"Directory:  {exp_manager.exp_dir}\n")
-
-    if args.wandb:
-        wandb.init(
-            project=args.wandb_project,
-            entity=args.wandb_entity or None,
-            name=exp_manager.experiment_name,
-            config=exp_manager.config,
-            tags=[args.tag] if args.tag else [],
-            dir=str(exp_manager.exp_dir),
-        )
 
     device = get_device(args.device)
     print()
@@ -699,10 +689,13 @@ def train_a2c(args: TrainConfig):
                     frame=total_frames,
                     episode=episode,
                     loss=last_actor_loss,
+                    critic_loss=last_critic_loss,
+                    ep_reward=avg_ep_reward,
                     length=step + 1,
                 ),
                 A2CEvalMetricRow(
                     reward=eval_reward,
+                    reward_std=eval_reward_std,
                     oracle_reward=oracle_reward,
                     pct_oracle=None if math.isnan(pct_oracle) else pct_oracle,
                 ),
@@ -714,21 +707,6 @@ def train_a2c(args: TrainConfig):
                 f"Oracle: {pct_oracle:5.1f}% ({oracle_reward:.1f}) | "
                 f"Loss: {last_actor_loss:.4f}"
             )
-
-            if args.wandb:
-                wandb.log(
-                    {
-                        "eval/reward": eval_reward,
-                        "eval/reward_std": eval_reward_std,
-                        "eval/oracle_reward": oracle_reward,
-                        "eval/pct_oracle": pct_oracle,
-                        "train/actor_loss": last_actor_loss,
-                        "train/critic_loss": last_critic_loss,
-                        "train/ep_reward": avg_ep_reward,
-                        "train/frames": total_frames,
-                        "train/episode": episode,
-                    }
-                )
 
             eval_rewards_history.append(eval_reward)
             rolling_avg = float(np.mean(eval_rewards_history[-30:]))
@@ -756,6 +734,3 @@ def train_a2c(args: TrainConfig):
     print(f"Best rolling avg reward (last 30): {best_rolling_avg:.3f}")
     print(f"Results saved to: {exp_manager.exp_dir}")
     print("=" * 60)
-
-    if args.wandb:
-        wandb.finish()
