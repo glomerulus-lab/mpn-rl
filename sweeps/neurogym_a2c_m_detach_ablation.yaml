@@ -1,0 +1,47 @@
+env_name:
+  - ContextDecisionMaking-v0
+  - DelayComparison-v0
+  - DelayMatchSample-v0
+  - DelayMatchSampleDistractor1D-v0
+  - DelayPairedAssociation-v0
+  - GoNogo-v0
+  - IntervalDiscrimination-v0
+  - MultiSensoryIntegration-v0
+  - PerceptualDecisionMaking-v0
+  - PerceptualDecisionMakingDelayResponse-v0
+  - ProbabilisticReasoning-v0
+
+model:
+  # Learned eta/lambda
+  - model_type: mpn
+    mpn_bias: false
+    eta_init: null
+    lambda_max: 0.99
+    m_detach: [none, update]
+
+  # Frozen eta/lambda
+  - model_type: mpn
+    mpn_bias: false
+    eta_init: 1.5
+    eta_frozen: true
+    lambda_init: 0.99
+    lambda_frozen: true
+    m_detach: [none, update, all]
+
+hidden_dim: 100
+num_layers: 1
+random_proj_dim: 10
+input_noise_scale: 0.1
+learning_rate: 0.001
+grad_clip: 10
+seed: [1, 2, 3]
+device: cpu
+
+algorithm:
+  algorithm: a2c
+  num_episodes: 200000
+  eval_every_n_episodes: 50
+  num_eval_episodes: 10
+  tbptt_len: 0
+  gamma: 0.98
+  entropy_coef: 0.01
