@@ -24,7 +24,11 @@ from mpn_rl.git import git_revision
 SCHEMA_VERSION = 1
 
 
-class MetricsRow(BaseModel, extra="forbid"):
+class TrainMetricRow(BaseModel, extra="forbid"):
+    pass
+
+
+class EvalMetricRow(BaseModel, extra="forbid"):
     pass
 
 
@@ -191,9 +195,17 @@ class ExperimentManager:
         metadata: Dict[str, Any] = checkpoint.get("metadata", {})
         return metadata
 
-    def append_metrics(self, row: MetricsRow) -> None:
-        """Append one metrics row to metrics.jsonl, tagged with the experiment name."""
-        line = {"experiment_name": self.experiment_name, **row.model_dump(mode="json")}
+    def append_metrics(
+        self, train_row: TrainMetricRow, eval_row: EvalMetricRow
+    ) -> None:
+        """Merge a train and eval row into one metrics.jsonl line, tagged with the
+        experiment name."""
+        train_fields = train_row.model_dump(mode="json")
+        eval_fields = eval_row.model_dump(mode="json")
+        assert train_fields.keys().isdisjoint(eval_fields), (
+            "train/eval metric field name collision"
+        )
+        line = {"experiment_name": self.experiment_name, **train_fields, **eval_fields}
         with open(self.metrics_path, "a") as f:
             f.write(json.dumps(line) + "\n")
 

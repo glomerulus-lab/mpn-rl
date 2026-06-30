@@ -21,7 +21,7 @@ import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / 
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper
 from mpn_rl.evaluation import evaluate_actorcritic, evaluate_supervised
-from mpn_rl.experiment import ExperimentManager, MetricsRow
+from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.models.supervised import SupervisedNet
 from mpn_rl.oracle_agents import get_oracle_reward
@@ -239,20 +239,26 @@ def resolve_train_config(args: list[str]) -> TrainConfig:
     return tyro.cli(TrainCommand, args=args, default=default).train_config
 
 
-class A2CMetricsRow(MetricsRow):
+class A2CTrainMetricRow(TrainMetricRow):
     frame: int
     episode: int
-    reward: float
-    length: int
     loss: float
+    length: int
+
+
+class A2CEvalMetricRow(EvalMetricRow):
+    reward: float
     oracle_reward: float
     pct_oracle: float | None
 
 
-class SupervisedMetricsRow(MetricsRow):
+class SupervisedTrainMetricRow(TrainMetricRow):
     frame: int
     iteration: int
     loss: float
+
+
+class SupervisedEvalMetricRow(EvalMetricRow):
     accuracy: float
 
 
@@ -392,12 +398,12 @@ def train_supervised(args: TrainConfig):
                 model, eval_sampler, algorithm.num_eval_sequences, device
             )
             exp_manager.append_metrics(
-                SupervisedMetricsRow(
+                SupervisedTrainMetricRow(
                     frame=iteration * samples_per_iter,
                     iteration=iteration,
                     loss=loss.item(),
-                    accuracy=accuracy,
-                )
+                ),
+                SupervisedEvalMetricRow(accuracy=accuracy),
             )
 
             tqdm.tqdm.write(
@@ -689,15 +695,17 @@ def train_a2c(args: TrainConfig):
             last_critic_loss = critic_loss.item() if critic_loss is not None else 0.0
 
             exp_manager.append_metrics(
-                A2CMetricsRow(
+                A2CTrainMetricRow(
                     frame=total_frames,
                     episode=episode,
-                    reward=eval_reward,
-                    length=step + 1,
                     loss=last_actor_loss,
+                    length=step + 1,
+                ),
+                A2CEvalMetricRow(
+                    reward=eval_reward,
                     oracle_reward=oracle_reward,
                     pct_oracle=None if math.isnan(pct_oracle) else pct_oracle,
-                )
+                ),
             )
 
             tqdm.tqdm.write(

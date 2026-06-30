@@ -10,8 +10,9 @@ import torch
 
 from mpn_rl.experiment import (
     SCHEMA_VERSION,
+    EvalMetricRow,
     ExperimentManager,
-    MetricsRow,
+    TrainMetricRow,
     find_experiment_files,
     load_experiments,
 )
@@ -106,19 +107,23 @@ def test_load_model_skips_optimizer_when_not_saved() -> None:
     torch.testing.assert_close(optimizer.state_dict(), before)
 
 
-def test_append_metrics_writes_row_tagged_with_experiment_name() -> None:
-    class _Row(MetricsRow):
+def test_append_metrics_merges_train_and_eval_tagged_with_name() -> None:
+    class _TrainRow(TrainMetricRow):
         frame: int
         loss: float
 
+    class _EvalRow(EvalMetricRow):
+        accuracy: float
+
     with tempfile.TemporaryDirectory() as directory:
         manager = ExperimentManager.create({}, directory, "exp")
-        manager.append_metrics(_Row(frame=100, loss=0.2))
+        manager.append_metrics(_TrainRow(frame=100, loss=0.2), _EvalRow(accuracy=0.9))
         rows = manager.metrics_path.read_text().splitlines()
     assert json.loads(rows[0]) == {
-        "experiment_name": manager.experiment_name,
+        "experiment_name": "exp",
         "frame": 100,
         "loss": 0.2,
+        "accuracy": 0.9,
     }
 
 
