@@ -95,6 +95,7 @@ class WandbMetricsSink(MetricsSink):
             project=self.config["wandb_project"],
             entity=self.config["wandb_entity"] or None,
             name=self.config["experiment_name"],
+            group=self.config.get("sweep_name"),
             config=self.config,
             tags=[self.config["tag"]] if self.config.get("tag") else [],
             dir=str(
