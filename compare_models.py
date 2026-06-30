@@ -143,7 +143,7 @@ def load_model_from_experiment(
         Tuple of (model, config, model_type)
     """
     exp_manager = ExperimentManager.load(experiments_dir, experiment_name)
-    config = exp_manager.load_config()
+    config = exp_manager.config
     model_type = config.get("model_type", "mpn")
 
     checkpoint_path = exp_manager.checkpoint_dir / "best_model.pt"

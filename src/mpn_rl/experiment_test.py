@@ -19,45 +19,55 @@ from mpn_rl.experiment import (
 
 def test_create_makes_checkpoint_and_plot_dirs() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, "exp")
+        manager = ExperimentManager.create({}, directory, "exp")
         assert manager.checkpoint_dir.is_dir() and manager.plot_dir.is_dir()
 
 
 def test_create_uses_given_name_verbatim() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        assert ExperimentManager.create(directory, "exp").experiment_name == "exp"
+        assert ExperimentManager.create({}, directory, "exp").experiment_name == "exp"
 
 
 def test_create_uses_id_as_name_when_none() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, None)
+        manager = ExperimentManager.create({}, directory, None)
     assert manager.experiment_name == manager.experiment_id
 
 
 def test_create_generates_uuid7_id() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        experiment_id = ExperimentManager.create(directory, "exp").experiment_id
+        experiment_id = ExperimentManager.create({}, directory, "exp").experiment_id
     assert uuid.UUID(experiment_id).version == 7
 
 
-def test_save_config_roundtrips() -> None:
+def test_create_writes_enriched_config() -> None:
     config = {"model_type": "mpn", "hidden_dim": 128, "eta_init": 0.01}
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, "exp")
-        manager.save_config(config)
-        loaded = manager.load_config()
-    assert loaded == {
+        manager = ExperimentManager.create(config, directory, "exp")
+    assert manager.config == {
         **config,
+        "experiment_name": "exp",
+        "experiment_id": manager.experiment_id,
+        "experiments_dir": directory,
         "schema_version": SCHEMA_VERSION,
-        "created_at": loaded["created_at"],
-        "git": loaded["git"],
+        "created_at": manager.config["created_at"],
+        "git": manager.config["git"],
     }
-    assert set(loaded["git"]) == {"commit", "dirty"}
+    assert set(manager.config["git"]) == {"commit", "dirty"}
+
+
+def test_load_roundtrips_created_config() -> None:
+    config = {"model_type": "mpn", "hidden_dim": 128, "eta_init": 0.01}
+    with tempfile.TemporaryDirectory() as directory:
+        created = ExperimentManager.create(config, directory, "exp")
+        loaded = ExperimentManager.load(directory, "exp")
+    assert loaded.config == created.config
+    assert loaded.experiment_id == created.experiment_id
 
 
 def test_save_model_roundtrips() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, "exp")
+        manager = ExperimentManager.create({}, directory, "exp")
         model = torch.nn.Linear(2, 2)
         optimizer = torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
         model(torch.ones(1, 2)).sum().backward()
@@ -84,7 +94,7 @@ def test_save_model_roundtrips() -> None:
 
 def test_load_model_skips_optimizer_when_not_saved() -> None:
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, "exp")
+        manager = ExperimentManager.create({}, directory, "exp")
         manager.save_model(torch.nn.Linear(2, 2), checkpoint_name="best_model.pt")
 
         model = torch.nn.Linear(2, 2)
@@ -102,7 +112,7 @@ def test_append_metrics_writes_row_tagged_with_experiment_name() -> None:
         loss: float
 
     with tempfile.TemporaryDirectory() as directory:
-        manager = ExperimentManager.create(directory, "exp")
+        manager = ExperimentManager.create({}, directory, "exp")
         manager.append_metrics(_Row(frame=100, loss=0.2))
         rows = manager.metrics_path.read_text().splitlines()
     assert json.loads(rows[0]) == {

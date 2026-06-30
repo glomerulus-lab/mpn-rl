@@ -48,13 +48,15 @@ class ExperimentManager:
         self,
         experiments_dir: str | Path,
         experiment_name: str,
-        experiment_id: str | None = None,
+        experiment_id: str,
+        config: Dict[str, Any],
     ):
         """
         Args:
             experiments_dir: Root directory for all experiments
             experiment_name: Experiment directory name
-            experiment_id: Generated id for a new experiment, or None when loading
+            experiment_id: The experiment's generated id
+            config: Experiment configuration
         """
         self.experiment_id = experiment_id
         self.experiment_name = experiment_name
@@ -65,16 +67,20 @@ class ExperimentManager:
 
         self.config_path = self.exp_dir / "config.json"
         self.metrics_path = self.exp_dir / "metrics.jsonl"
+        self._config = config
 
     @classmethod
     def create(
         cls,
+        config: Dict[str, Any],
         experiments_dir: str | Path = "experiments",
         experiment_name: str | None = None,
     ) -> "ExperimentManager":
-        """Create a new experiment: generate an id and its directory structure.
+        """Create a new experiment: generate an id, its directory structure, and
+        write config.json.
 
         Args:
+            config: Experiment configuration
             experiments_dir: Root directory for all experiments (default: experiments/)
             experiment_name: Experiment directory name (defaults to the generated id)
         """
@@ -82,11 +88,24 @@ class ExperimentManager:
         if experiment_name is None:
             experiment_name = experiment_id
 
-        manager = cls(experiments_dir, experiment_name, experiment_id)
+        config = {
+            **config,
+            "experiment_name": experiment_name,
+            "experiment_id": experiment_id,
+            "experiments_dir": str(experiments_dir),  # Path -> str for JSON + wandb
+            "schema_version": SCHEMA_VERSION,
+            "created_at": datetime.now().isoformat(),
+            "git": git_revision(),
+        }
+        manager = cls(experiments_dir, experiment_name, experiment_id, config)
 
         # Create directory structure
         for dir_path in [manager.checkpoint_dir, manager.plot_dir]:
             dir_path.mkdir(parents=True, exist_ok=True)
+
+        with open(manager.config_path, "w") as f:
+            json.dump(config, f, indent=2, default=str)
+        print(f"Saved config to {manager.config_path}")
         return manager
 
     @classmethod
@@ -95,29 +114,17 @@ class ExperimentManager:
         experiments_dir: str | Path,
         experiment_name: str,
     ) -> "ExperimentManager":
-        """Attach to an existing experiment on disk for reading."""
-        return cls(experiments_dir, experiment_name)
+        """Attach to an existing experiment on disk, reading its config.json."""
+        config_path = Path(experiments_dir) / experiment_name / "config.json"
+        if not config_path.exists():
+            raise FileNotFoundError(f"Config not found: {config_path}")
+        config = json.loads(config_path.read_text())
+        return cls(experiments_dir, experiment_name, config["experiment_id"], config)
 
-    def save_config(self, config: Dict[str, Any]) -> None:
-        """Save experiment configuration."""
-        created_at = datetime.now().isoformat()
-        config = {
-            **config,
-            "schema_version": SCHEMA_VERSION,
-            "created_at": created_at,
-            "git": git_revision(),
-        }
-        with open(self.config_path, "w") as f:
-            json.dump(config, f, indent=2, default=str)
-        print(f"Saved config to {self.config_path}")
-
-    def load_config(self) -> Dict[str, Any]:
-        """Load experiment configuration."""
-        if not self.config_path.exists():
-            raise FileNotFoundError(f"Config not found: {self.config_path}")
-        with open(self.config_path, "r") as f:
-            config: Dict[str, Any] = json.load(f)
-        return config
+    @property
+    def config(self) -> Dict[str, Any]:
+        """The experiment configuration (set by `create` or `load`)."""
+        return self._config
 
     def save_model(
         self,

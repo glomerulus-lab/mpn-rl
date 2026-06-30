@@ -297,10 +297,6 @@ def train_supervised(args: TrainConfig):
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
 
-    exp_manager = ExperimentManager.create(args.experiments_dir, args.experiment_name)
-    print(f"Experiment: {exp_manager.experiment_name}")
-    print(f"Directory:  {exp_manager.exp_dir}\n")
-
     env_kwargs = {}
     if args.env_config:
         with open(args.env_config) as f:
@@ -310,14 +306,14 @@ def train_supervised(args: TrainConfig):
     # Keep config.json flat: readers still expect top-level model/algorithm fields.
     config.update(config.pop("model"))
     config.update(config.pop("algorithm"))
-    config["experiment_name"] = exp_manager.experiment_name
-    config["experiment_id"] = exp_manager.experiment_id
-    config["experiments_dir"] = str(
-        args.experiments_dir
-    )  # Path -> str for JSON + wandb
     config["command"] = "train-neurogym"
     config["env_kwargs"] = env_kwargs
-    exp_manager.save_config(config)
+
+    exp_manager = ExperimentManager.create(
+        config, args.experiments_dir, args.experiment_name
+    )
+    print(f"Experiment: {exp_manager.experiment_name}")
+    print(f"Directory:  {exp_manager.exp_dir}\n")
 
     device = get_device(args.device)
     print()
@@ -462,10 +458,6 @@ def train_a2c(args: TrainConfig):
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
 
-    exp_manager = ExperimentManager.create(args.experiments_dir, args.experiment_name)
-    print(f"Experiment: {exp_manager.experiment_name}")
-    print(f"Directory:  {exp_manager.exp_dir}\n")
-
     env_kwargs = {}
     if args.env_config:
         with open(args.env_config) as f:
@@ -475,21 +467,21 @@ def train_a2c(args: TrainConfig):
     # Keep config.json flat: readers still expect top-level model/algorithm fields.
     config.update(config.pop("model"))
     config.update(config.pop("algorithm"))
-    config["experiment_name"] = exp_manager.experiment_name
-    config["experiment_id"] = exp_manager.experiment_id
-    config["experiments_dir"] = str(
-        args.experiments_dir
-    )  # Path -> str for JSON + wandb
     config["command"] = "train-neurogym"
     config["env_kwargs"] = env_kwargs
-    exp_manager.save_config(config)
+
+    exp_manager = ExperimentManager.create(
+        config, args.experiments_dir, args.experiment_name
+    )
+    print(f"Experiment: {exp_manager.experiment_name}")
+    print(f"Directory:  {exp_manager.exp_dir}\n")
 
     if args.wandb:
         wandb.init(
             project=args.wandb_project,
             entity=args.wandb_entity or None,
             name=exp_manager.experiment_name,
-            config=config,
+            config=exp_manager.config,
             tags=[args.tag] if args.tag else [],
             dir=str(exp_manager.exp_dir),
         )
