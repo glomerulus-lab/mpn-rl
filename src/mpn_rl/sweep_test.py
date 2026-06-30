@@ -219,6 +219,32 @@ def test_create_sweep_names_experiments_by_index() -> None:
     assert config["experiment_name"] == "mysweep-0001"
 
 
+def test_create_sweep_wandb_entity_enables_wandb() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results_dir = Path(directory)
+        config_file = results_dir / "mysweep.yaml"
+        config_file.write_text("model: {model_type: mpn}\n")
+        sweep_dir, _ = create_sweep(config_file, None, results_dir, wandb_entity="lab")
+        config = yaml.safe_load(
+            (sweep_dir / "configs" / "mysweep-0000.yaml").read_text()
+        )
+    assert config["wandb"] is True
+    assert config["wandb_entity"] == "lab"
+
+
+def test_create_sweep_without_wandb_entity_leaves_wandb_off() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results_dir = Path(directory)
+        config_file = results_dir / "mysweep.yaml"
+        config_file.write_text("model: [{model_type: mpn}]\n")
+        sweep_dir, _ = create_sweep(config_file, None, results_dir)
+        config = yaml.safe_load(
+            (sweep_dir / "configs" / "mysweep-0000.yaml").read_text()
+        )
+    assert config["wandb"] is False
+    assert config["wandb_entity"] is None
+
+
 def test_create_sweep_rejects_unknown_keys() -> None:
     with tempfile.TemporaryDirectory() as directory:
         results_dir = Path(directory)

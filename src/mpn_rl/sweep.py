@@ -72,12 +72,17 @@ def create_sweep(
     results_dir: Path,
     request_memory_gb: int = 2,
     max_materialize: int = 50,
+    wandb_entity: str | None = None,
 ) -> tuple[Path, int]:
     config = yaml.safe_load(config_file.read_text())
     name = sweep_name if sweep_name is not None else config_file.stem
     sweep_dir = results_dir / name
     if sweep_dir.exists():
         raise FileExistsError(f"Sweep directory already exists: {sweep_dir}")
+
+    if wandb_entity is not None:
+        config["wandb"] = True
+        config["wandb_entity"] = wandb_entity
 
     experiments = [
         TrainConfig(**{**experiment, "experiment_name": f"{name}-{i:04d}"})

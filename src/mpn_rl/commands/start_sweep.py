@@ -27,6 +27,12 @@ class StartSweepCommand(BaseModel):
         tyro.conf.arg(help="Max jobs materialized/running at once"),
         Field(ge=1),
     ] = 50
+    wandb_entity: Annotated[
+        str | None,
+        tyro.conf.arg(
+            help="Override the wandb entity for every job and enable wandb logging"
+        ),
+    ] = None
 
 
 def start_sweep(command: StartSweepCommand) -> None:
@@ -42,6 +48,7 @@ def start_sweep(command: StartSweepCommand) -> None:
         command.results_dir,
         request_memory_gb=command.request_memory_gb,
         max_materialize=command.max_materialize,
+        wandb_entity=command.wandb_entity,
     )
     answer = input(
         f"Submit {count} experiments from {sweep_dir} "
