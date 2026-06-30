@@ -90,7 +90,9 @@ class MPNLayer(nn.Module):
         freeze_plasticity: bool = False,
         lambda_max: float = 0.99,
         eta_init: float | None = 0.01,
+        eta_frozen: bool = False,
         lambda_init: float = 0.99,
+        lambda_frozen: bool = False,
         m_detach: Literal["none", "update", "all"] = "none",
     ):
         super().__init__()
@@ -102,12 +104,18 @@ class MPNLayer(nn.Module):
         self.detach_m_in_forward = m_detach == "all"
         self.detach_m_in_update = m_detach in ("update", "all")
 
-        # Hebbian plasticity parameters (learnable via backprop)
+        # Hebbian plasticity parameters (learnable via backprop unless frozen,
+        # in which case they stay fixed at their init value)
         # Eta: Xavier-uniform init so it can start positive or negative (anti-Hebbian)
         bound = np.sqrt(3.0)  # Xavier uniform for a scalar ~ U[-sqrt(3), sqrt(3)]
         eta_val = np.random.uniform(-bound, bound) if eta_init is None else eta_init
-        self.eta = nn.Parameter(torch.tensor(eta_val, dtype=torch.float32))
-        self._lambda_raw = nn.Parameter(torch.tensor(lambda_init, dtype=torch.float32))
+        self.eta = nn.Parameter(
+            torch.tensor(eta_val, dtype=torch.float32), requires_grad=not eta_frozen
+        )
+        self._lambda_raw = nn.Parameter(
+            torch.tensor(lambda_init, dtype=torch.float32),
+            requires_grad=not lambda_frozen,
+        )
 
         # Long-term synaptic weights (trainable via backprop)
         # Shape: [hidden_dim, input_dim]
@@ -242,7 +250,9 @@ class MPN(nn.Module):
         activation: Activation applied in each MPN layer.
         lambda_max: Upper clamp on each layer's decay rate lambda.
         eta_init: Initial Hebbian write strength eta (None = Xavier init).
+        eta_frozen: Hold eta fixed at its init instead of learning it.
         lambda_init: Initial decay rate lambda.
+        lambda_frozen: Hold lambda fixed at its init instead of learning it.
         freeze_plasticity: Disable Hebbian updates (M stays zero).
         bias: Whether each MPN layer uses a bias term.
         m_detach: Where to detach M from the gradient — "none" (full BPTT
@@ -258,7 +268,9 @@ class MPN(nn.Module):
         activation: str = "tanh",
         lambda_max: float = 0.99,
         eta_init: float | None = 0.01,
+        eta_frozen: bool = False,
         lambda_init: float = 0.99,
+        lambda_frozen: bool = False,
         freeze_plasticity: bool = False,
         bias: bool = True,
         m_detach: Literal["none", "update", "all"] = "none",
@@ -275,7 +287,9 @@ class MPN(nn.Module):
                     freeze_plasticity=freeze_plasticity,
                     lambda_max=lambda_max,
                     eta_init=eta_init,
+                    eta_frozen=eta_frozen,
                     lambda_init=lambda_init,
+                    lambda_frozen=lambda_frozen,
                     m_detach=m_detach,
                 )
                 for i in range(num_layers)

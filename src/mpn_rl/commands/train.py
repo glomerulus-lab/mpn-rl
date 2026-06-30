@@ -13,7 +13,7 @@ import torch.nn.functional as F
 import tqdm
 import tyro
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import mpn_rl
 import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / TemporalOrder10-v0 / TemporalOrder20-v0
@@ -65,8 +65,16 @@ class MPNConfig(ModelConfig):
         float | None,
         tyro.conf.arg(help="Initial Hebbian write strength (eta); None = Xavier init"),
     ] = 0.01
+    eta_frozen: Annotated[
+        bool,
+        tyro.conf.arg(help="Hold eta fixed at its init instead of learning it"),
+    ] = False
     lambda_init: float = Field(0.99, ge=0, le=1)
     lambda_max: float = Field(0.99, ge=0, le=1)
+    lambda_frozen: Annotated[
+        bool,
+        tyro.conf.arg(help="Hold lambda fixed at its init instead of learning it"),
+    ] = False
     activation: Literal["relu", "tanh", "sigmoid"] = "tanh"
     mpn_bias: bool = True
     m_detach: Annotated[
@@ -78,6 +86,16 @@ class MPNConfig(ModelConfig):
             "detach M in the update and the forward (no gradient through M)"
         ),
     ] = "none"
+
+    @model_validator(mode="after")
+    def _frozen_required_when_m_detach_all(self) -> "MPNConfig":
+        if self.m_detach == "all" and not (self.eta_frozen and self.lambda_frozen):
+            raise ValueError(
+                "m_detach='all' detaches M in both the forward and the update, so "
+                "eta and lambda receive no gradient and cannot be learned; set "
+                "--eta-frozen and --lambda-frozen to make that explicit."
+            )
+        return self
 
 
 class MPNFrozenConfig(ModelConfig):

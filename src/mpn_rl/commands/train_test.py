@@ -1,7 +1,10 @@
 import tempfile
 from pathlib import Path
 
-from mpn_rl.commands.train import resolve_train_config
+import pytest
+from pydantic import ValidationError
+
+from mpn_rl.commands.train import MPNConfig, resolve_train_config
 
 
 def test_resolve_train_config_uses_defaults_without_config():
@@ -22,3 +25,19 @@ def test_resolve_train_config_cli_overrides_config_file():
         path.write_text("model:\n  model_type: mpn\n  eta_init: 0.5")
         cfg = resolve_train_config(["--config", str(path), "mpn", "--eta-init", "0.7"])
     assert cfg.model.eta_init == 0.7
+
+
+def test_m_detach_all_accepts_frozen_eta_and_lambda():
+    MPNConfig(m_detach="all", eta_frozen=True, lambda_frozen=True)
+
+
+def test_m_detach_all_rejects_unfrozen_eta_or_lambda():
+    for eta_frozen, lambda_frozen in [(False, False), (True, False), (False, True)]:
+        with pytest.raises(ValidationError):
+            MPNConfig(
+                m_detach="all", eta_frozen=eta_frozen, lambda_frozen=lambda_frozen
+            )
+
+
+def test_m_detach_update_allows_learned_eta_and_lambda():
+    MPNConfig(m_detach="update")
