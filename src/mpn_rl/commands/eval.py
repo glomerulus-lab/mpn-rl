@@ -43,7 +43,7 @@ def evaluate(args: EvalConfig):
     print("Evaluating Agent")
     print("=" * 60)
 
-    exp_manager = ExperimentManager(args.experiments_dir, args.experiment_name)
+    exp_manager = ExperimentManager.load(args.experiments_dir, args.experiment_name)
     config = exp_manager.load_config()
     algorithm = config.get("algorithm", "a2c")
 

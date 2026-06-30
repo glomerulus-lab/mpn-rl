@@ -46,30 +46,57 @@ class ExperimentManager:
 
     def __init__(
         self,
-        experiments_dir: str | Path = "experiments",
-        experiment_name: str | None = None,
+        experiments_dir: str | Path,
+        experiment_name: str,
+        experiment_id: str | None = None,
     ):
         """
+        Args:
+            experiments_dir: Root directory for all experiments
+            experiment_name: Experiment directory name
+            experiment_id: Generated id for a new experiment, or None when loading
+        """
+        self.experiment_id = experiment_id
+        self.experiment_name = experiment_name
+        self.exp_dir = Path(experiments_dir) / experiment_name
+
+        self.checkpoint_dir = self.exp_dir / "checkpoints"
+        self.plot_dir = self.exp_dir / "plots"
+
+        self.config_path = self.exp_dir / "config.json"
+        self.metrics_path = self.exp_dir / "metrics.jsonl"
+
+    @classmethod
+    def create(
+        cls,
+        experiments_dir: str | Path = "experiments",
+        experiment_name: str | None = None,
+    ) -> "ExperimentManager":
+        """Create a new experiment: generate an id and its directory structure.
+
         Args:
             experiments_dir: Root directory for all experiments (default: experiments/)
             experiment_name: Experiment directory name (defaults to the generated id)
         """
-        self.experiment_id = str(uuid6.uuid7())
+        experiment_id = str(uuid6.uuid7())
         if experiment_name is None:
-            experiment_name = self.experiment_id
+            experiment_name = experiment_id
 
-        self.experiment_name = experiment_name
-        self.exp_dir = Path(experiments_dir) / experiment_name
+        manager = cls(experiments_dir, experiment_name, experiment_id)
 
         # Create directory structure
-        self.checkpoint_dir = self.exp_dir / "checkpoints"
-        self.plot_dir = self.exp_dir / "plots"
-
-        for dir_path in [self.checkpoint_dir, self.plot_dir]:
+        for dir_path in [manager.checkpoint_dir, manager.plot_dir]:
             dir_path.mkdir(parents=True, exist_ok=True)
+        return manager
 
-        self.config_path = self.exp_dir / "config.json"
-        self.metrics_path = self.exp_dir / "metrics.jsonl"
+    @classmethod
+    def load(
+        cls,
+        experiments_dir: str | Path,
+        experiment_name: str,
+    ) -> "ExperimentManager":
+        """Attach to an existing experiment on disk for reading."""
+        return cls(experiments_dir, experiment_name)
 
     def save_config(self, config: Dict[str, Any]) -> None:
         """Save experiment configuration."""

@@ -142,7 +142,7 @@ def load_model_from_experiment(
     Returns:
         Tuple of (model, config, model_type)
     """
-    exp_manager = ExperimentManager(experiments_dir, experiment_name)
+    exp_manager = ExperimentManager.load(experiments_dir, experiment_name)
     config = exp_manager.load_config()
     model_type = config.get("model_type", "mpn")
 

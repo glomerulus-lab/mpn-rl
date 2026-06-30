@@ -31,7 +31,7 @@ def render_to_plot(args: RenderConfig):
     print("Rendering Agent Episode")
     print("=" * 60)
 
-    exp_manager = ExperimentManager(args.experiments_dir, args.experiment_name)
+    exp_manager = ExperimentManager.load(args.experiments_dir, args.experiment_name)
     config = exp_manager.load_config()
 
     device = torch.device("cpu")

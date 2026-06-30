@@ -297,7 +297,7 @@ def train_supervised(args: TrainConfig):
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
 
-    exp_manager = ExperimentManager(args.experiments_dir, args.experiment_name)
+    exp_manager = ExperimentManager.create(args.experiments_dir, args.experiment_name)
     print(f"Experiment: {exp_manager.experiment_name}")
     print(f"Directory:  {exp_manager.exp_dir}\n")
 
@@ -462,7 +462,7 @@ def train_a2c(args: TrainConfig):
     print("=" * 60)
     print(f"Code:       {Path(mpn_rl.__file__).parent}")
 
-    exp_manager = ExperimentManager(args.experiments_dir, args.experiment_name)
+    exp_manager = ExperimentManager.create(args.experiments_dir, args.experiment_name)
     print(f"Experiment: {exp_manager.experiment_name}")
     print(f"Directory:  {exp_manager.exp_dir}\n")
 
