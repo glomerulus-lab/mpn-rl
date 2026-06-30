@@ -69,6 +69,15 @@ class MPNConfig(ModelConfig):
     lambda_max: float = Field(0.99, ge=0, le=1)
     activation: Literal["relu", "tanh", "sigmoid"] = "tanh"
     mpn_bias: bool = True
+    m_detach: Annotated[
+        Literal["none", "update", "all"],
+        tyro.conf.arg(
+            help="Detach the memory matrix M from the gradient: 'none' = full "
+            "BPTT through M; 'update' = detach M in the Hebbian update only "
+            "(gradient still flows through M's use in the forward); 'all' = "
+            "detach M in the update and the forward (no gradient through M)"
+        ),
+    ] = "none"
 
 
 class MPNFrozenConfig(ModelConfig):

@@ -14,7 +14,7 @@ Key features:
 Reference: eLife-83035 - Multi-plasticity networks
 """
 
-from typing import Optional, Tuple
+from typing import Literal, Optional, Tuple
 
 import numpy as np
 import torch
@@ -91,6 +91,7 @@ class MPNLayer(nn.Module):
         lambda_max: float = 0.99,
         eta_init: float | None = 0.01,
         lambda_init: float = 0.99,
+        m_detach: Literal["none", "update", "all"] = "none",
     ):
         super().__init__()
 
@@ -98,6 +99,8 @@ class MPNLayer(nn.Module):
         self.hidden_dim = hidden_dim
         self.freeze_plasticity = freeze_plasticity
         self.lambda_max = lambda_max
+        self.detach_m_in_forward = m_detach == "all"
+        self.detach_m_in_update = m_detach in ("update", "all")
 
         # Hebbian plasticity parameters (learnable via backprop)
         # Eta: Xavier-uniform init so it can start positive or negative (anti-Hebbian)
@@ -195,7 +198,8 @@ class MPNLayer(nn.Module):
             # W shape: [hidden_dim, input_dim]
             # M shape: [batch_size, hidden_dim, input_dim]
             # Result: [batch_size, hidden_dim, input_dim]
-            W_modulated = self.W.unsqueeze(0) * (M + 1.0)
+            M_in_forward = M.detach() if self.detach_m_in_forward else M
+            W_modulated = self.W.unsqueeze(0) * (M_in_forward + 1.0)
 
             # Compute pre-activation: b + W_modulated @ x
             # x shape: [batch_size, input_dim, 1]
@@ -213,7 +217,8 @@ class MPNLayer(nn.Module):
             # stays bounded — prevents gradients from blocking above lambda_max
             with torch.no_grad():
                 self._lambda_raw.data.clamp_(0.0, self.lambda_max)
-            M_new = self._lambda_raw * M + self.eta * torch.bmm(
+            M_in_update = M.detach() if self.detach_m_in_update else M
+            M_new = self._lambda_raw * M_in_update + self.eta * torch.bmm(
                 h.unsqueeze(2), x.unsqueeze(1)
             )
 
@@ -240,6 +245,9 @@ class MPN(nn.Module):
         lambda_init: Initial decay rate lambda.
         freeze_plasticity: Disable Hebbian updates (M stays zero).
         bias: Whether each MPN layer uses a bias term.
+        m_detach: Where to detach M from the gradient — "none" (full BPTT
+            through M), "update" (detach M in the Hebbian update only), or
+            "all" (detach M in the update and the forward).
     """
 
     def __init__(
@@ -253,6 +261,7 @@ class MPN(nn.Module):
         lambda_init: float = 0.99,
         freeze_plasticity: bool = False,
         bias: bool = True,
+        m_detach: Literal["none", "update", "all"] = "none",
     ):
         super().__init__()
         self.num_layers = num_layers
@@ -267,6 +276,7 @@ class MPN(nn.Module):
                     lambda_max=lambda_max,
                     eta_init=eta_init,
                     lambda_init=lambda_init,
+                    m_detach=m_detach,
                 )
                 for i in range(num_layers)
             ]

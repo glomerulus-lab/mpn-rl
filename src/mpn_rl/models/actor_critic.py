@@ -1,5 +1,7 @@
 """Actor-critic network for episode-based A2C training."""
 
+from typing import Literal
+
 import torch
 import torch.nn as nn
 
@@ -33,6 +35,7 @@ class ActorCriticNet(nn.Module):
         lambda_init: float = 0.99,
         num_layers: int = 1,
         mpn_bias: bool = True,
+        m_detach: Literal["none", "update", "all"] = "none",
         random_proj_dim: int | None = None,
         input_noise_scale: float = 0.0,
     ):
@@ -47,6 +50,7 @@ class ActorCriticNet(nn.Module):
             lambda_init=lambda_init,
             num_layers=num_layers,
             mpn_bias=mpn_bias,
+            m_detach=m_detach,
             random_proj_dim=random_proj_dim,
             input_noise_scale=input_noise_scale,
         )

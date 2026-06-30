@@ -1,6 +1,7 @@
 """Recurrent core shared by the A2C and supervised models."""
 
 import math
+from typing import Literal
 
 import torch
 import torch.nn as nn
@@ -33,6 +34,7 @@ class RecurrentCore(nn.Module):
         lambda_init: float = 0.99,
         num_layers: int = 1,
         mpn_bias: bool = True,
+        m_detach: Literal["none", "update", "all"] = "none",
         random_proj_dim: int | None = None,
         input_noise_scale: float = 0.0,
     ):
@@ -68,6 +70,7 @@ class RecurrentCore(nn.Module):
                 lambda_init=lambda_init,
                 freeze_plasticity=(model_type == "mpn-frozen"),
                 bias=mpn_bias,
+                m_detach=m_detach,
             )
         else:
             raise ValueError(f"Unknown model_type: {model_type!r}")

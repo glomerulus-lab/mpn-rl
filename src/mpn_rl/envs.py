@@ -50,6 +50,7 @@ def _load_model_from_config(config, device):
         lambda_init=config.get("lambda_init", 0.99),
         num_layers=config.get("num_layers", 1),
         mpn_bias=config.get("mpn_bias", True),
+        m_detach=config.get("m_detach", "none"),
         random_proj_dim=config.get("random_proj_dim"),
         input_noise_scale=config.get("input_noise_scale", 0.0),
     ).to(device)
