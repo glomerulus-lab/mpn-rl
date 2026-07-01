@@ -66,6 +66,13 @@ class JsonlMetricsSink(MetricsSink):
             / "metrics.jsonl"
         )
 
+    def __enter__(self) -> "JsonlMetricsSink":
+        # Start a fresh file per attempt: a Condor eviction re-runs the job from
+        # scratch against the same experiment dir, and append mode would otherwise
+        # concatenate the aborted attempt's rows onto the successful run.
+        open(self.path, "w").close()
+        return self
+
     def append_metrics(
         self, train_row: TrainMetricRow, eval_row: EvalMetricRow
     ) -> None:

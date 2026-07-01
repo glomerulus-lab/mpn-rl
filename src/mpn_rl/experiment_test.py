@@ -162,6 +162,27 @@ def test_jsonl_sink_writes_merged_row_tagged_with_name() -> None:
     }
 
 
+def test_jsonl_sink_truncates_stale_file_on_enter() -> None:
+    class _TrainRow(TrainMetricRow):
+        frame: int
+
+    class _EvalRow(EvalMetricRow):
+        accuracy: float
+
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "exp").mkdir()
+        config = {"experiments_dir": directory, "experiment_name": "exp"}
+        with JsonlMetricsSink(config) as sink:
+            sink.append_metrics(_TrainRow(frame=1), _EvalRow(accuracy=0.1))
+            sink.append_metrics(_TrainRow(frame=2), _EvalRow(accuracy=0.2))
+        with JsonlMetricsSink(config) as sink:
+            sink.append_metrics(_TrainRow(frame=1), _EvalRow(accuracy=0.9))
+        rows = sink.path.read_text().splitlines()
+    assert [json.loads(r) for r in rows] == [
+        {"experiment_name": "exp", "frame": 1, "accuracy": 0.9}
+    ]
+
+
 def test_jsonl_sink_rejects_field_name_collision() -> None:
     class _TrainRow(TrainMetricRow):
         loss: float
