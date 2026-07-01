@@ -1,6 +1,28 @@
+import pytest
 import torch
 
-from mpn_rl.nn.recurrent_core import detach_recurrent_state, reset_recurrent_state
+from mpn_rl.nn.recurrent_core import (
+    RecurrentCore,
+    detach_recurrent_state,
+    reset_recurrent_state,
+)
+
+
+def test_recurrent_core_maps_vector_obs_to_hidden_dim() -> None:
+    core = RecurrentCore(obs_shape=(4,), hidden_dim=8)
+    hidden, _ = core(torch.zeros(3, 4), None)
+    assert hidden.shape == (3, 8)
+
+
+def test_recurrent_core_maps_image_obs_to_hidden_dim() -> None:
+    core = RecurrentCore(obs_shape=(1, 84, 84), hidden_dim=8)
+    hidden, _ = core(torch.zeros(3, 1, 84, 84), None)
+    assert hidden.shape == (3, 8)
+
+
+def test_recurrent_core_rejects_unexpected_image_resolution() -> None:
+    with pytest.raises(AssertionError):
+        RecurrentCore(obs_shape=(1, 80, 80))
 
 
 def test_reset_recurrent_state_rnn_clears_only_done_envs() -> None:

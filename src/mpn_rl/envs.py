@@ -69,9 +69,7 @@ def load_model_from_config(config, device):
     output_dim = env.action_space.n
     env.close()
     algorithm = config.get("algorithm", "a2c-episodic")
-    model_cls = SupervisedNet if algorithm == "supervised" else ActorCriticNet
-    model = model_cls(
-        input_dim=input_dim,
+    model_kwargs: dict[str, Any] = dict(
         output_dim=output_dim,
         hidden_dim=config.get("hidden_dim", 128),
         model_type=config.get("model_type", "lstm"),
@@ -86,5 +84,9 @@ def load_model_from_config(config, device):
         m_detach=config.get("m_detach", "none"),
         random_proj_dim=config.get("random_proj_dim"),
         input_noise_scale=config.get("input_noise_scale", 0.0),
-    ).to(device)
+    )
+    if algorithm == "supervised":
+        model = SupervisedNet(input_dim=input_dim, **model_kwargs).to(device)
+    else:
+        model = ActorCriticNet(obs_shape=(input_dim,), **model_kwargs).to(device)
     return model

@@ -29,7 +29,7 @@ class SupervisedNet(nn.Module):
     ):
         super().__init__()
         self.core = RecurrentCore(
-            input_dim=input_dim,
+            obs_shape=(input_dim,),
             hidden_dim=hidden_dim,
             model_type=model_type,
             activation=activation,

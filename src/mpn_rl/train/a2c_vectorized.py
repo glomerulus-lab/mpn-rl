@@ -110,7 +110,7 @@ class A2CVectorizedTrainer:
         )
         assert self.envs.single_observation_space.shape is not None
         assert isinstance(self.envs.single_action_space, gymnasium.spaces.Discrete)
-        input_dim = self.envs.single_observation_space.shape[0]
+        obs_shape = self.envs.single_observation_space.shape
         action_dim = int(self.envs.single_action_space.n)
 
         self.n_steps = self.algorithm.num_steps
@@ -118,7 +118,7 @@ class A2CVectorizedTrainer:
         self.num_iterations = self.algorithm.total_frames // self.batch
 
         self.model = ActorCriticNet(
-            input_dim=input_dim,
+            obs_shape=obs_shape,
             output_dim=action_dim,
             hidden_dim=args.hidden_dim,
             num_layers=args.num_layers,

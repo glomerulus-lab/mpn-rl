@@ -50,14 +50,14 @@ def train_a2c_episodic(
     _tmp = make_env()
     assert _tmp.observation_space.shape is not None
     assert isinstance(_tmp.action_space, gymnasium.spaces.Discrete)
-    input_dim = _tmp.observation_space.shape[0]
+    obs_shape = _tmp.observation_space.shape
     action_dim = int(_tmp.action_space.n)
     _tmp.close()
 
     exp_manager.log_training_start("Training with A2C + BPTT on NeuroGym")
 
     model = ActorCriticNet(
-        input_dim=input_dim,
+        obs_shape=obs_shape,
         output_dim=action_dim,
         hidden_dim=args.hidden_dim,
         num_layers=args.num_layers,

@@ -18,14 +18,14 @@ class ActorCriticNet(nn.Module):
           → critic: Linear(64, 64) → Linear(64, 1)
 
     forward(x, state) → (policy_dist, value, new_state)
-        x:     (batch, input_dim)
+        x:     (batch, input_dim) for vector obs, (batch, 1, 84, 84) for images
         state: core recurrent state (None to reset). For rnn it is the hidden
                tensor, for lstm the (h, c) tuple, for mpn a list of M matrices.
     """
 
     def __init__(
         self,
-        input_dim: int,
+        obs_shape: tuple[int, ...],
         output_dim: int,
         hidden_dim: int = 128,
         model_type: str = "lstm",
@@ -43,7 +43,7 @@ class ActorCriticNet(nn.Module):
     ):
         super().__init__()
         self.core = RecurrentCore(
-            input_dim=input_dim,
+            obs_shape=obs_shape,
             hidden_dim=hidden_dim,
             model_type=model_type,
             activation=activation,

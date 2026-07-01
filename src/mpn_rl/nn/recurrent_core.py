@@ -6,6 +6,7 @@ from typing import Literal, overload
 import torch
 import torch.nn as nn
 
+from mpn_rl.nn.conv import GrayscaleImageEncoder
 from mpn_rl.nn.mpn import MPN, RandomInputProjection
 
 RecurrentState = (
@@ -83,10 +84,11 @@ def detach_recurrent_state(state: RecurrentState) -> RecurrentState:
 
 
 class RecurrentCore(nn.Module):
-    """Optional fixed random input projection feeding an RNN / LSTM / MPN core.
+    """Optional input encoder (conv for images, fixed random projection for
+    vectors) feeding an RNN / LSTM / MPN core.
 
     forward(x, state) → (hidden, new_state)
-        x:      (batch, input_dim)
+        x:      (batch, input_dim) for vector obs, (batch, 1, 84, 84) for images
         hidden: (batch, hidden_dim)
         state:  core recurrent state (None to reset). For rnn it is the hidden
                 tensor, for lstm the (h, c) tuple, for mpn a list of M matrices.
@@ -94,7 +96,7 @@ class RecurrentCore(nn.Module):
 
     def __init__(
         self,
-        input_dim: int,
+        obs_shape: tuple[int, ...],
         hidden_dim: int = 128,
         model_type: str = "lstm",
         activation: str = "tanh",
@@ -113,11 +115,22 @@ class RecurrentCore(nn.Module):
         self.model_type = model_type
         self.input_noise_scale = input_noise_scale
 
-        if random_proj_dim is None:
-            self.input_proj = None
+        self.encoder: nn.Module
+        if len(obs_shape) == 3:
+            expected_shape = (1, 84, 84)
+            assert obs_shape == expected_shape, (
+                f"GrayscaleImageEncoder expects {expected_shape} observations, "
+                f"got {obs_shape}"
+            )
+            self.encoder = GrayscaleImageEncoder()
+            core_input_dim = self.encoder.output_dim
+        elif random_proj_dim is None:
+            (input_dim,) = obs_shape
+            self.encoder = nn.Identity()
             core_input_dim = input_dim
         else:
-            self.input_proj = RandomInputProjection(input_dim, random_proj_dim)
+            (input_dim,) = obs_shape
+            self.encoder = RandomInputProjection(input_dim, random_proj_dim)
             core_input_dim = random_proj_dim
         self.core_input_dim = core_input_dim
 
@@ -151,8 +164,7 @@ class RecurrentCore(nn.Module):
     def forward(
         self, x: torch.Tensor, state: RecurrentState
     ) -> tuple[torch.Tensor, RecurrentState]:
-        if self.input_proj is not None:
-            x = self.input_proj(x)
+        x = self.encoder(x)
         if self.input_noise_scale > 0:
             # Add noise to the input, matching the reference implementation:
             # https://github.com/kaitken17/mpn/blob/6147f2b/networks.py#L334-L339
