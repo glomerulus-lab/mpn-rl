@@ -74,14 +74,7 @@ def train_a2c(
     device = get_device(args.device)
     print()
 
-    def make_oracle_env() -> TrialEndWrapper:
-        env = make_neurogym_env(args.env_name, **env_kwargs)
-        for key in ("fail", "miss"):
-            if key in env.unwrapped.rewards:
-                env.unwrapped.rewards[key] = -1.0
-        return TrialEndWrapper(env)
-
-    def make_train_env() -> TrialEndWrapper:
+    def make_env() -> TrialEndWrapper:
         env = make_neurogym_env(args.env_name, **env_kwargs)
         for key in ("fail", "miss"):
             if key in env.unwrapped.rewards:
@@ -89,7 +82,7 @@ def train_a2c(
         return TrialEndWrapper(env)
 
     # Build one env to get dims, then close it
-    _tmp = make_train_env()
+    _tmp = make_env()
     assert _tmp.observation_space.shape is not None
     assert isinstance(_tmp.action_space, gymnasium.spaces.Discrete)
     input_dim = _tmp.observation_space.shape[0]
@@ -120,7 +113,7 @@ def train_a2c(
         weight_decay=args.weight_decay,
     )
 
-    env = make_train_env()
+    env = make_env()
     ep_rewards: list[float] = []
     eval_rewards_history: list[float] = []
     total_frames = 0
@@ -245,7 +238,7 @@ def train_a2c(
 
             eval_rewards, _ = evaluate_actorcritic(
                 model,
-                make_train_env,
+                make_env,
                 algorithm.num_eval_episodes,
                 algorithm.max_episode_steps,
                 eval_seed,
@@ -258,7 +251,7 @@ def train_a2c(
                 n_episodes=algorithm.num_eval_episodes,
                 max_steps=algorithm.max_episode_steps,
                 seed=eval_seed,
-                env_factory=make_oracle_env,
+                env_factory=make_env,
             )
             pct_oracle = (
                 (eval_reward / oracle_reward * 100.0)
