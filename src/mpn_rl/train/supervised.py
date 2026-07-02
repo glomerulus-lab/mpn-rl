@@ -7,7 +7,7 @@ import torch.nn.functional as F
 import tqdm
 
 import mpn_rl
-from mpn_rl.configs import TrainConfig
+from mpn_rl.configs import SupervisedConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.evaluation import evaluate_supervised
 from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
@@ -40,9 +40,11 @@ def _l1_penalty(model: torch.nn.Module) -> torch.Tensor:
     # Only multi-element params (weight matrices, biases); excludes the scalar
     # plasticity params eta/lambda, matching the reference implementation:
     # https://github.com/kaitken17/mpn/blob/6147f2b/net_utils.py#L189-L204
-    return sum(
+    penalty = sum(
         p.abs().sum() for p in model.parameters() if p.requires_grad and p.numel() > 1
     )
+    assert isinstance(penalty, torch.Tensor)
+    return penalty
 
 
 def train_supervised(
@@ -55,6 +57,7 @@ def train_supervised(
     mask (the steps where a response is judged; fixation holding is not scored).
     """
     algorithm = args.algorithm
+    assert isinstance(algorithm, SupervisedConfig)
     seed_rngs(args.seed)
     torch.set_num_threads(1)
     print("=" * 60)

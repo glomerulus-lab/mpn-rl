@@ -1,5 +1,8 @@
 """Greedy evaluation of trained agents."""
 
+from typing import Any, Callable
+
+import gymnasium
 import numpy as np
 import torch
 import tqdm
@@ -9,8 +12,14 @@ from mpn_rl.supervised_data import MaskedSequenceSampler
 
 
 def evaluate_actorcritic(
-    model, env_factory, num_episodes, max_steps, seed, device, progress=False
-):
+    model: torch.nn.Module,
+    env_factory: Callable[[], gymnasium.Env[Any, Any]],
+    num_episodes: int,
+    max_steps: int,
+    seed: int | None,
+    device: torch.device,
+    progress: bool = False,
+) -> tuple[list[float], list[int]]:
     """Evaluate ActorCriticNet greedily on a fresh env from env_factory.
 
     Returns (per-episode rewards, per-episode lengths). progress=True shows a
@@ -52,7 +61,7 @@ def evaluate_supervised(
     model: SupervisedNet,
     sampler: MaskedSequenceSampler,
     num_sequences: int,
-    device: str,
+    device: torch.device,
 ) -> float:
     """Masked accuracy over num_sequences freshly sampled sequences."""
     model.eval()

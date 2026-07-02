@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import gymnasium
 import neurogym  # noqa: F401 — registers NeuroGym environments
 import numpy as np
 import torch
@@ -11,7 +12,7 @@ import torch.nn.functional as F
 import tqdm
 
 import mpn_rl
-from mpn_rl.configs import TrainConfig
+from mpn_rl.configs import A2CConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper
 from mpn_rl.evaluation import evaluate_actorcritic
@@ -21,10 +22,12 @@ from mpn_rl.oracle_agents import get_oracle_reward
 from mpn_rl.seeding import seed_rngs
 
 
-def _compute_returns_episode(rewards, dones, next_value, gamma):
+def _compute_returns_episode(
+    rewards: list[float], dones: list[float], next_value: float, gamma: float
+) -> list[float]:
     """List-based return computation matching the reference repo."""
     R = next_value
-    returns = []
+    returns: list[float] = []
     for step in reversed(range(len(rewards))):
         R = rewards[step] + gamma * R * (1 - dones[step])
         returns.insert(0, R)
@@ -57,6 +60,7 @@ def train_a2c(
     Supports rnn, lstm, mpn, mpn-frozen.
     """
     algorithm = args.algorithm
+    assert isinstance(algorithm, A2CConfig)
     seed_rngs(args.seed)
     # Single-threaded sequential RL with tiny nets: 1 thread is fastest and keeps
     # a job from oversubscribing its CPU slot (see the Condor env in sweep.py).
@@ -71,7 +75,7 @@ def train_a2c(
     device = get_device(args.device)
     print()
 
-    def make_oracle_env():
+    def make_oracle_env() -> TrialEndWrapper:
         import warnings
 
         with warnings.catch_warnings():
@@ -82,7 +86,7 @@ def train_a2c(
                 env.unwrapped.rewards[key] = -1.0
         return TrialEndWrapper(env)
 
-    def make_train_env():
+    def make_train_env() -> TrialEndWrapper:
         env = neurogym.make(args.env_name, **env_kwargs)
         for key in ("fail", "miss"):
             if key in env.unwrapped.rewards:
@@ -91,8 +95,10 @@ def train_a2c(
 
     # Build one env to get dims, then close it
     _tmp = make_train_env()
+    assert _tmp.observation_space.shape is not None
+    assert isinstance(_tmp.action_space, gymnasium.spaces.Discrete)
     input_dim = _tmp.observation_space.shape[0]
-    action_dim = _tmp.action_space.n
+    action_dim = int(_tmp.action_space.n)
     _tmp.close()
 
     print(f"Environment:  {args.env_name}")

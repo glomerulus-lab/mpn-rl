@@ -86,7 +86,6 @@ exclude = [
     '^\.venv/',
     '^results/',  # frozen code snapshots — duplicate the mpn_rl package
     '^src/mpn_rl/commands/',
-    '^src/mpn_rl/train/',
     'check_reward_timing.py',
     'compare_models.py',
     'main_a2c.py',
@@ -103,7 +102,6 @@ exclude = [
     'plots/plot_trial_lengths_per_task.py',
     'plots/visualize_mpn_m_matrix.py',
     'query_experiments.py',
-    'src/mpn_rl/configs_test.py',
     'src/mpn_rl/envs.py',
     'src/mpn_rl/evaluation.py',
     'src/mpn_rl/models/actor_critic.py',
@@ -113,4 +111,11 @@ exclude = [
     'src/mpn_rl/temporal_order_env.py',
     'test_all_envs.py',
 ]
+
+# torch (Tensor.backward) and gymnasium (Wrapper.step/close) ship untyped methods,
+# so relax only this one strict sub-flag for the training loops; every other strict
+# check still applies to them.
+[[tool.mypy.overrides]]
+module = "mpn_rl.train.*"
+disallow_untyped_calls = false
 
