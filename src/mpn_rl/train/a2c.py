@@ -2,7 +2,7 @@ import math
 import random
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, NamedTuple
 
 import gymnasium
 import numpy as np
@@ -47,6 +47,45 @@ class A2CEvalMetricRow(EvalMetricRow):
     reward_std: float
     oracle_reward: float
     pct_oracle: float | None
+
+
+class _EvalResult(NamedTuple):
+    reward: float
+    reward_std: float
+    oracle_reward: float
+    pct_oracle: float
+
+
+def _evaluate(
+    model: ActorCriticNet,
+    make_env: Callable[[], TrialEndWrapper],
+    env_name: str,
+    num_eval_episodes: int,
+    max_episode_steps: int,
+    eval_seed: int,
+    device: torch.device,
+) -> _EvalResult:
+    eval_rewards, _ = evaluate_actorcritic(
+        model,
+        make_env,
+        num_eval_episodes,
+        max_episode_steps,
+        eval_seed,
+        device,
+    )
+    eval_reward = float(np.mean(eval_rewards))
+    eval_reward_std = float(np.std(eval_rewards))
+    oracle_reward = get_oracle_reward(
+        env_name,
+        n_episodes=num_eval_episodes,
+        max_steps=max_episode_steps,
+        seed=eval_seed,
+        env_factory=make_env,
+    )
+    pct_oracle = (
+        (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else float("nan")
+    )
+    return _EvalResult(eval_reward, eval_reward_std, oracle_reward, pct_oracle)
 
 
 def train_a2c(
@@ -236,27 +275,14 @@ def train_a2c(
             last_eval_episode = episode
             eval_seed = int(_eval_rng.integers(0, 2**31))
 
-            eval_rewards, _ = evaluate_actorcritic(
+            eval_result = _evaluate(
                 model,
                 make_env,
+                args.env_name,
                 algorithm.num_eval_episodes,
                 algorithm.max_episode_steps,
                 eval_seed,
                 device,
-            )
-            eval_reward = float(np.mean(eval_rewards))
-            eval_reward_std = float(np.std(eval_rewards))
-            oracle_reward = get_oracle_reward(
-                args.env_name,
-                n_episodes=algorithm.num_eval_episodes,
-                max_steps=algorithm.max_episode_steps,
-                seed=eval_seed,
-                env_factory=make_env,
-            )
-            pct_oracle = (
-                (eval_reward / oracle_reward * 100.0)
-                if oracle_reward > 0
-                else float("nan")
             )
 
             avg_ep_reward = float(np.mean(ep_rewards[-100:])) if ep_rewards else 0.0
@@ -274,21 +300,25 @@ def train_a2c(
                     length=step + 1,
                 ),
                 A2CEvalMetricRow(
-                    reward=eval_reward,
-                    reward_std=eval_reward_std,
-                    oracle_reward=oracle_reward,
-                    pct_oracle=None if math.isnan(pct_oracle) else pct_oracle,
+                    reward=eval_result.reward,
+                    reward_std=eval_result.reward_std,
+                    oracle_reward=eval_result.oracle_reward,
+                    pct_oracle=(
+                        None
+                        if math.isnan(eval_result.pct_oracle)
+                        else eval_result.pct_oracle
+                    ),
                 ),
             )
 
             tqdm.tqdm.write(
                 f"Frames {total_frames:7d} | ep {episode:6d} | "
-                f"Eval: {eval_reward:7.2f} ± {eval_reward_std:5.2f} | "
-                f"Oracle: {pct_oracle:5.1f}% ({oracle_reward:.1f}) | "
+                f"Eval: {eval_result.reward:7.2f} ± {eval_result.reward_std:5.2f} | "
+                f"Oracle: {eval_result.pct_oracle:5.1f}% ({eval_result.oracle_reward:.1f}) | "
                 f"Loss: {last_actor_loss:.4f}"
             )
 
-            eval_rewards_history.append(eval_reward)
+            eval_rewards_history.append(eval_result.reward)
             rolling_avg = float(np.mean(eval_rewards_history[-30:]))
             if rolling_avg > best_rolling_avg:
                 best_rolling_avg = rolling_avg
