@@ -181,13 +181,11 @@ def train_a2c(
         ep_reward = 0.0
         actor_loss = critic_loss = total_loss = None
 
-        chunk_log_probs, chunk_values, chunk_rewards, chunk_dones, chunk_entropies = (
-            [],
-            [],
-            [],
-            [],
-            [],
-        )
+        chunk_log_probs = []
+        chunk_values = []
+        chunk_rewards = []
+        chunk_dones = []
+        chunk_entropies = []
 
         for step in range(algorithm.max_episode_steps):
             obs_t = torch.FloatTensor(obs).unsqueeze(0).to(device)
@@ -256,13 +254,11 @@ def train_a2c(
                 elif state is not None:
                     state = state.detach()
 
-                (
-                    chunk_log_probs,
-                    chunk_values,
-                    chunk_rewards,
-                    chunk_dones,
-                    chunk_entropies,
-                ) = ([], [], [], [], [])
+                chunk_log_probs = []
+                chunk_values = []
+                chunk_rewards = []
+                chunk_dones = []
+                chunk_entropies = []
 
             if done:
                 break
