@@ -1,4 +1,4 @@
-from mpn_rl.commands.train import LSTMConfig, MPNConfig, MPNFrozenConfig, RNNConfig
+from mpn_rl.configs import LSTMConfig, MPNConfig, MPNFrozenConfig, RNNConfig
 from mpn_rl.models.actor_critic import ActorCriticNet
 
 

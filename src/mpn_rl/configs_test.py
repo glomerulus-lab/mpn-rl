@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from mpn_rl.commands.train import MPNConfig, resolve_train_config
+from mpn_rl.configs import MPNConfig, resolve_train_config
 
 
 def test_resolve_train_config_uses_defaults_without_config():

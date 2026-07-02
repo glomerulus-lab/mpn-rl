@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from mpn_rl.commands.train import TrainConfig
+from mpn_rl.configs import TrainConfig
 from mpn_rl.git import git_revision
 
 _SNAPSHOT_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.swp", "*.egg-info")

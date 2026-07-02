@@ -22,7 +22,8 @@ import tyro
 from mpn_rl.commands.eval import EvalConfig, evaluate
 from mpn_rl.commands.render import RenderConfig, render_to_plot
 from mpn_rl.commands.start_sweep import StartSweepCommand, start_sweep
-from mpn_rl.commands.train import TrainCommand, resolve_train_config, train_neurogym
+from mpn_rl.commands.train import train_neurogym
+from mpn_rl.configs import TrainCommand, resolve_train_config
 
 
 def main():

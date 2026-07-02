@@ -1,0 +1,234 @@
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Literal, Union
+
+import tyro
+import yaml
+from pydantic import BaseModel, Field, model_validator
+
+
+# protected_namespaces=() silences pydantic's warning about the `model_type`
+# field colliding with its `model_` protected namespace, which we don't use.
+class ModelConfig(BaseModel, protected_namespaces=(), extra="forbid"):
+    pass
+
+
+class LSTMConfig(ModelConfig):
+    model_type: Literal["lstm"] = "lstm"
+
+
+class RNNConfig(ModelConfig):
+    model_type: Literal["rnn"] = "rnn"
+
+
+class MPNConfig(ModelConfig):
+    model_type: Literal["mpn"] = "mpn"
+    eta_init: Annotated[
+        float | None,
+        tyro.conf.arg(help="Initial Hebbian write strength (eta); None = Xavier init"),
+    ] = 0.01
+    eta_frozen: Annotated[
+        bool,
+        tyro.conf.arg(help="Hold eta fixed at its init instead of learning it"),
+    ] = False
+    lambda_init: float = Field(0.99, ge=0, le=1)
+    lambda_max: float = Field(0.99, ge=0, le=1)
+    lambda_frozen: Annotated[
+        bool,
+        tyro.conf.arg(help="Hold lambda fixed at its init instead of learning it"),
+    ] = False
+    activation: Literal["relu", "tanh", "sigmoid"] = "tanh"
+    mpn_bias: bool = True
+    m_detach: Annotated[
+        Literal["none", "update", "all"],
+        tyro.conf.arg(
+            help="Detach the memory matrix M from the gradient: 'none' = full "
+            "BPTT through M; 'update' = detach M in the Hebbian update only "
+            "(gradient still flows through M's use in the forward); 'all' = "
+            "detach M in the update and the forward (no gradient through M)"
+        ),
+    ] = "none"
+
+    @model_validator(mode="after")
+    def _frozen_required_when_m_detach_all(self) -> "MPNConfig":
+        if self.m_detach == "all" and not (self.eta_frozen and self.lambda_frozen):
+            raise ValueError(
+                "m_detach='all' detaches M in both the forward and the update, so "
+                "eta and lambda receive no gradient and cannot be learned; set "
+                "--eta-frozen and --lambda-frozen to make that explicit."
+            )
+        return self
+
+
+class MPNFrozenConfig(ModelConfig):
+    model_type: Literal["mpn-frozen"] = "mpn-frozen"
+    activation: Literal["relu", "tanh", "sigmoid"] = "tanh"
+    mpn_bias: bool = True
+
+
+Model = Annotated[
+    Union[
+        Annotated[LSTMConfig, tyro.conf.subcommand("lstm")],
+        Annotated[RNNConfig, tyro.conf.subcommand("rnn")],
+        Annotated[MPNConfig, tyro.conf.subcommand("mpn")],
+        Annotated[MPNFrozenConfig, tyro.conf.subcommand("mpn-frozen")],
+    ],
+    Field(discriminator="model_type"),
+]
+
+
+class AlgorithmConfig(BaseModel, extra="forbid"):
+    pass
+
+
+class A2CConfig(AlgorithmConfig):
+    algorithm: Literal["a2c"] = "a2c"
+
+    max_episode_steps: int = Field(500, ge=1)
+    tbptt_len: Annotated[
+        int,
+        tyro.conf.arg(help="Truncated BPTT chunk length (0 = full episode)"),
+        Field(ge=0),
+    ] = 50
+    total_frames: int = Field(500000, ge=1)
+    num_episodes: Annotated[
+        int,
+        tyro.conf.arg(help="Stop after N episodes (0 = use total_frames)"),
+        Field(ge=0),
+    ] = 0
+
+    gamma: float = Field(0.98, ge=0, le=1)
+    entropy_coef: float = Field(0.01, ge=0)
+    value_coef: float = Field(1.0, ge=0)
+    normalize_advantages: bool = False
+
+    eval_every_n_episodes: Annotated[
+        int,
+        tyro.conf.arg(help="Evaluate/log/checkpoint every N episodes"),
+        Field(ge=1),
+    ] = 50
+    num_eval_episodes: int = Field(10, ge=1)
+
+
+class SupervisedConfig(AlgorithmConfig):
+    algorithm: Literal["supervised"] = "supervised"
+
+    sequence_len: int = Field(100, ge=1)
+    batch_size: int = Field(32, ge=1)
+
+    max_iters: int = Field(100000, ge=1)
+    min_iters: Annotated[
+        int,
+        tyro.conf.arg(
+            help="Minimum iterations before target_accuracy can stop training"
+        ),
+        Field(ge=0),
+    ] = 2000
+    target_accuracy: Annotated[
+        float | None,
+        tyro.conf.arg(
+            help="Stop once eval accuracy reaches this (None = run to max_iters)"
+        ),
+        Field(gt=0, le=1),
+    ] = 0.99
+
+    l1_coef: float = Field(1e-4, ge=0)
+
+    eval_every_n_iters: Annotated[
+        int,
+        tyro.conf.arg(help="Evaluate/log/checkpoint every N iterations"),
+        Field(ge=1),
+    ] = 250
+    num_eval_sequences: int = Field(1000, ge=1)
+
+
+Algorithm = Annotated[
+    Union[
+        Annotated[A2CConfig, tyro.conf.subcommand("a2c")],
+        Annotated[SupervisedConfig, tyro.conf.subcommand("supervised")],
+    ],
+    Field(discriminator="algorithm"),
+]
+
+
+class TrainConfig(BaseModel, extra="forbid"):
+    """Train on a NeuroGym environment with episode-based A2C and full BPTT."""
+
+    sweep_name: str | None = None
+    experiment_name: str | None = None
+    experiments_dir: Annotated[
+        Path,
+        tyro.conf.arg(
+            help="Root dir for all experiment output "
+            "(config, metrics, checkpoints, plots)"
+        ),
+    ] = Path("experiments")
+
+    env_name: str = "GoNogo-v0"
+    env_config: Annotated[
+        str | None,
+        tyro.conf.arg(help="Path to JSON file of kwargs passed to neurogym.make()"),
+    ] = None
+
+    hidden_dim: int = Field(128, ge=1)
+    num_layers: int = Field(1, ge=1)
+    random_proj_dim: Annotated[
+        int | None,
+        tyro.conf.arg(
+            help="Project observations through a fixed, untrained random linear "
+            "layer of this dimension before the core (the MPN paper uses 10). "
+            "None = feed raw observations."
+        ),
+        Field(ge=1),
+    ] = None
+    input_noise_scale: Annotated[
+        float,
+        tyro.conf.arg(
+            help="Desired L2 magnitude of Gaussian noise added to the input "
+            "(the MPN paper uses 0.1)."
+        ),
+        Field(ge=0),
+    ] = 0.0
+    model: Model = Field(default_factory=LSTMConfig)
+
+    algorithm: Algorithm = Field(default_factory=A2CConfig)
+
+    learning_rate: float = Field(1e-4, gt=0)
+    weight_decay: float = Field(0.0, ge=0)
+    grad_clip: float = Field(10.0, gt=0)
+
+    seed: int = Field(42, ge=0, lt=2**32)
+    device: Literal["cpu", "gpu"] = "cpu"
+
+    tag: str | None = None
+    wandb: bool = False
+    wandb_project: str = "mpn-rl"
+    wandb_entity: str | None = None
+
+
+@dataclass
+class TrainCommand:
+    config: Annotated[
+        Path | None,
+        tyro.conf.arg(
+            help="YAML file of TrainConfig fields; CLI flags override its values"
+        ),
+    ] = None
+    train_config: tyro.conf.OmitSubcommandPrefixes[
+        tyro.conf.OmitArgPrefixes[TrainConfig]
+    ] = field(default_factory=TrainConfig)
+
+
+def load_train_config(config_path: Path | None) -> TrainConfig:
+    if config_path is None:
+        return TrainConfig()
+    with open(config_path) as f:
+        return TrainConfig(**yaml.safe_load(f))
+
+
+def resolve_train_config(args: list[str]) -> TrainConfig:
+    first = tyro.cli(TrainCommand, args=args)
+    default = TrainCommand(
+        config=first.config, train_config=load_train_config(first.config)
+    )
+    return tyro.cli(TrainCommand, args=args, default=default).train_config

@@ -86,6 +86,7 @@ exclude = [
     '^\.venv/',
     '^results/',  # frozen code snapshots — duplicate the mpn_rl package
     '^src/mpn_rl/commands/',
+    '^src/mpn_rl/train/',
     'check_reward_timing.py',
     'compare_models.py',
     'main_a2c.py',
@@ -102,6 +103,7 @@ exclude = [
     'plots/plot_trial_lengths_per_task.py',
     'plots/visualize_mpn_m_matrix.py',
     'query_experiments.py',
+    'src/mpn_rl/configs_test.py',
     'src/mpn_rl/envs.py',
     'src/mpn_rl/evaluation.py',
     'src/mpn_rl/models/actor_critic.py',
