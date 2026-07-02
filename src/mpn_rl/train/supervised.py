@@ -16,13 +16,13 @@ from mpn_rl.seeding import seed_rngs
 from mpn_rl.supervised_data import MaskedSequenceSampler
 
 
-class SupervisedTrainMetricRow(TrainMetricRow):
+class _SupervisedTrainMetricRow(TrainMetricRow):
     frame: int
     iteration: int
     loss: float
 
 
-class SupervisedEvalMetricRow(EvalMetricRow):
+class _SupervisedEvalMetricRow(EvalMetricRow):
     accuracy: float
 
 
@@ -144,12 +144,12 @@ def train_supervised(
                 model, eval_sampler, algorithm.num_eval_sequences, device
             )
             exp_manager.append_metrics(
-                SupervisedTrainMetricRow(
+                _SupervisedTrainMetricRow(
                     frame=iteration * samples_per_iter,
                     iteration=iteration,
                     loss=loss.item(),
                 ),
-                SupervisedEvalMetricRow(accuracy=accuracy),
+                _SupervisedEvalMetricRow(accuracy=accuracy),
             )
 
             tqdm.tqdm.write(

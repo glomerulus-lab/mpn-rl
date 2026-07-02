@@ -33,7 +33,7 @@ def _compute_returns_episode(
     return returns
 
 
-class A2CTrainMetricRow(TrainMetricRow):
+class _A2CTrainMetricRow(TrainMetricRow):
     frame: int
     episode: int
     loss: float
@@ -42,7 +42,7 @@ class A2CTrainMetricRow(TrainMetricRow):
     length: int
 
 
-class A2CEvalMetricRow(EvalMetricRow):
+class _A2CEvalMetricRow(EvalMetricRow):
     reward: float
     reward_std: float
     oracle_reward: float
@@ -291,7 +291,7 @@ def train_a2c(
             last_critic_loss = critic_loss.item() if critic_loss is not None else 0.0
 
             exp_manager.append_metrics(
-                A2CTrainMetricRow(
+                _A2CTrainMetricRow(
                     frame=total_frames,
                     episode=episode,
                     loss=last_actor_loss,
@@ -299,7 +299,7 @@ def train_a2c(
                     ep_reward=avg_ep_reward,
                     length=step + 1,
                 ),
-                A2CEvalMetricRow(
+                _A2CEvalMetricRow(
                     reward=eval_result.reward,
                     reward_std=eval_result.reward_std,
                     oracle_reward=eval_result.oracle_reward,
