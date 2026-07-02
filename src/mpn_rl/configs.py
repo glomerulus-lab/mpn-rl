@@ -1,10 +1,17 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Self, Union
 
 import tyro
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationError,
+    model_validator,
+)
+from pydantic_core import ErrorDetails, PydanticCustomError
 
 
 # protected_namespaces=() silences pydantic's warning about the `model_type`
@@ -142,6 +149,9 @@ class SupervisedConfig(AlgorithmConfig):
     num_eval_sequences: int = Field(1000, ge=1)
 
 
+_ALGORITHM_TAGS = ["a2c", "supervised"]
+
+
 Algorithm = Annotated[
     Union[
         Annotated[A2CConfig, tyro.conf.subcommand("a2c")],
@@ -149,6 +159,23 @@ Algorithm = Annotated[
     ],
     Field(discriminator="algorithm"),
 ]
+
+
+def _friendly_error(error: ErrorDetails) -> str:
+    field = ".".join(str(part) for part in error["loc"]) or "(config)"
+    tags = ", ".join(_ALGORITHM_TAGS)
+    match error["type"]:
+        case "union_tag_not_found":
+            return (
+                f"{field}: no algorithm selected — set 'algorithm' to one of: {tags}."
+            )
+        case "union_tag_invalid":
+            algorithm = error["ctx"]["tag"]
+            return f"{field}: unknown algorithm {algorithm!r} — choose one of: {tags}."
+        case "extra_forbidden":
+            return f"{field}: unrecognized field."
+        case _:
+            return f"{field}: {error['msg']}."
 
 
 class TrainConfig(BaseModel, extra="forbid"):
@@ -204,6 +231,20 @@ class TrainConfig(BaseModel, extra="forbid"):
     wandb: bool = False
     wandb_project: str = "mpn-rl"
     wandb_entity: str | None = None
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _friendly_errors(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Self]
+    ) -> Self:
+        try:
+            return handler(data)
+        except ValidationError as exc:
+            lines = "\n".join(f"  - {_friendly_error(e)}" for e in exc.errors())
+            summary = f"Invalid configuration:\n{lines}"
+            raise PydanticCustomError(
+                "invalid_config", "{summary}", {"summary": summary}
+            ) from None
 
 
 @dataclass

@@ -1,10 +1,11 @@
 import tempfile
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 from pydantic import ValidationError
 
-from mpn_rl.configs import MPNConfig, resolve_train_config
+from mpn_rl.configs import MPNConfig, TrainConfig, resolve_train_config
 
 
 def test_resolve_train_config_uses_defaults_without_config() -> None:
@@ -43,3 +44,53 @@ def test_m_detach_all_rejects_unfrozen_eta_or_lambda() -> None:
 
 def test_m_detach_update_allows_learned_eta_and_lambda() -> None:
     MPNConfig(m_detach="update")
+
+
+def test_missing_discriminator_is_explained() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(algorithm={"gamma": 0.9})
+    (error,) = exc.value.errors()
+    assert error["type"] == "invalid_config"
+    assert (
+        error["msg"]
+        == dedent("""\
+        Invalid configuration:
+          - algorithm: no algorithm selected — set 'algorithm' to one of: a2c, supervised.""")
+    )
+
+
+def test_unknown_algorithm_is_explained() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(algorithm={"algorithm": "a3c"})
+    (error,) = exc.value.errors()
+    assert error["msg"] == dedent("""\
+        Invalid configuration:
+          - algorithm: unknown algorithm 'a3c' — choose one of: a2c, supervised.""")
+
+
+def test_unrecognized_field_reports_its_dotted_path() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(algorithm={"algorithm": "supervised", "gamma": 0.9})
+    (error,) = exc.value.errors()
+    assert error["msg"] == dedent("""\
+        Invalid configuration:
+          - algorithm.supervised.gamma: unrecognized field.""")
+
+
+def test_multiple_errors_are_listed_together() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(hidden_dim=0, seed=-1)
+    (error,) = exc.value.errors()
+    assert error["msg"] == dedent("""\
+        Invalid configuration:
+          - hidden_dim: Input should be greater than or equal to 1.
+          - seed: Input should be greater than or equal to 0.""")
+
+
+def test_other_errors_fall_back_to_pydantic_wording() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(learning_rate=0)
+    (error,) = exc.value.errors()
+    assert error["msg"] == dedent("""\
+        Invalid configuration:
+          - learning_rate: Input should be greater than 0.""")

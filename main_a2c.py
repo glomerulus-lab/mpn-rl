@@ -18,6 +18,7 @@ import sys
 from typing import Annotated, Union
 
 import tyro
+from pydantic import ValidationError
 
 from mpn_rl.commands.eval import EvalConfig, evaluate
 from mpn_rl.commands.render import RenderConfig, render_to_plot
@@ -33,21 +34,25 @@ def main():
         Annotated[EvalConfig, tyro.conf.subcommand("eval")],
         Annotated[RenderConfig, tyro.conf.subcommand("render")],
     ]
-    cfg = tyro.cli(
-        Command,
-        args=sys.argv[1:],
-        description="MPN A2C training, evaluation, and rendering.",
-    )
-    if isinstance(cfg, StartSweepCommand):
-        start_sweep(cfg)
-    elif isinstance(cfg, TrainCommand):
-        # sys.argv[1] is the "train-neurogym" subcommand token; resolve_train_config
-        # parses bare TrainCommand, so pass only the flags after it.
-        train_neurogym(resolve_train_config(sys.argv[2:]))
-    elif isinstance(cfg, EvalConfig):
-        evaluate(cfg)
-    else:
-        render_to_plot(cfg)
+    try:
+        cfg = tyro.cli(
+            Command,
+            args=sys.argv[1:],
+            description="MPN A2C training, evaluation, and rendering.",
+        )
+        if isinstance(cfg, StartSweepCommand):
+            start_sweep(cfg)
+        elif isinstance(cfg, TrainCommand):
+            # sys.argv[1] is the "train-neurogym" subcommand token;
+            # resolve_train_config parses bare TrainCommand, so pass only the
+            # flags after it.
+            train_neurogym(resolve_train_config(sys.argv[2:]))
+        elif isinstance(cfg, EvalConfig):
+            evaluate(cfg)
+        else:
+            render_to_plot(cfg)
+    except ValidationError as exc:
+        raise SystemExit(f"\n{exc.errors()[0]['msg']}") from None
 
 
 if __name__ == "__main__":
