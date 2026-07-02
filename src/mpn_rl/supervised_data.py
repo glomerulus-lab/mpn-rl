@@ -1,8 +1,9 @@
 from typing import Any
 
-import neurogym
 import numpy as np
 import numpy.typing as npt
+
+from mpn_rl.envs import make_neurogym_env
 
 # Steps to score, keyed on NeuroGym's own period schedule rather than a gt/input proxy.
 # The default scored window is the "decision" period; the match-with- distractors task
@@ -48,7 +49,9 @@ class MaskedSequenceSampler:
         seq_len: int,
         seed: int,
     ):
-        self._envs = [neurogym.make(env_name, **env_kwargs) for _ in range(batch_size)]
+        self._envs = [
+            make_neurogym_env(env_name, **env_kwargs) for _ in range(batch_size)
+        ]
         for i, wrapped_env in enumerate(self._envs):
             wrapped_env.reset(seed=seed + i)
             # reset(seed=) seeds gymnasium's RNG, not NeuroGym's trial RNG — seed

@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import gymnasium
-import neurogym  # noqa: F401 — registers NeuroGym environments
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -14,7 +13,7 @@ import tqdm
 import mpn_rl
 from mpn_rl.configs import A2CConfig, TrainConfig
 from mpn_rl.device import get_device
-from mpn_rl.envs import TrialEndWrapper
+from mpn_rl.envs import TrialEndWrapper, make_neurogym_env
 from mpn_rl.evaluation import evaluate_actorcritic
 from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
@@ -76,18 +75,14 @@ def train_a2c(
     print()
 
     def make_oracle_env() -> TrialEndWrapper:
-        import warnings
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            env = neurogym.make(args.env_name, **env_kwargs)
+        env = make_neurogym_env(args.env_name, **env_kwargs)
         for key in ("fail", "miss"):
             if key in env.unwrapped.rewards:
                 env.unwrapped.rewards[key] = -1.0
         return TrialEndWrapper(env)
 
     def make_train_env() -> TrialEndWrapper:
-        env = neurogym.make(args.env_name, **env_kwargs)
+        env = make_neurogym_env(args.env_name, **env_kwargs)
         for key in ("fail", "miss"):
             if key in env.unwrapped.rewards:
                 env.unwrapped.rewards[key] = -1.0

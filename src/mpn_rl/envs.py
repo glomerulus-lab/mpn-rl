@@ -1,11 +1,30 @@
 """Environment construction and model reconstruction from saved experiment configs."""
 
+import warnings
+from typing import Any
+
 import gymnasium
-import neurogym  # noqa: F401 — registers NeuroGym environments
+import neurogym
 
 import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / TemporalOrder10-v0 / TemporalOrder20-v0
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.models.supervised import SupervisedNet
+
+
+def make_neurogym_env(env_name: str, **env_kwargs: Any) -> Any:
+    """`neurogym.make` with the cosmetic `render_modes` metadata warning filtered.
+
+    NeuroGym's built-in env classes declare `metadata` without a `render_modes`
+    key, so gymnasium warns on every construction. We don't use gymnasium
+    rendering, so the warning is noise.
+    """
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r".*metadata doesn't include `render_modes`",
+            category=UserWarning,
+        )
+        return neurogym.make(env_name, **env_kwargs)
 
 
 class TrialEndWrapper(gymnasium.Wrapper):
@@ -24,7 +43,7 @@ class TrialEndWrapper(gymnasium.Wrapper):
 def _create_env_from_config(config, device="cpu", max_episode_steps=500):
     """Rebuild the environment used during training from a saved config dict."""
     env_name = config["env_name"]
-    env = neurogym.make(env_name, **config.get("env_kwargs", {}))
+    env = make_neurogym_env(env_name, **config.get("env_kwargs", {}))
     for key in ("fail", "miss"):
         if key in env.unwrapped.rewards:
             env.unwrapped.rewards[key] = -1.0

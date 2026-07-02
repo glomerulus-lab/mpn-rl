@@ -23,7 +23,6 @@ Usage
 
 from __future__ import annotations
 
-import warnings
 from typing import Optional
 
 import numpy as np
@@ -79,16 +78,13 @@ def evaluate_oracle(
     Returns:
         Mean total reward per episode achieved by the perfect oracle.
     """
-    import neurogym as ngym  # imported lazily so the module is importable
-
-    # even without neurogym installed
+    # imported lazily so the module is importable even without neurogym installed
+    from mpn_rl.envs import make_neurogym_env
 
     if env_factory is not None:
         env = env_factory()
     else:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            env = ngym.make(env_name)
+        env = make_neurogym_env(env_name)
 
     oracle = GTOracle()
     episode_rewards: list[float] = []
