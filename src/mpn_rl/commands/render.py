@@ -8,7 +8,7 @@ import torch
 import tqdm
 import tyro
 
-from mpn_rl.envs import _create_env_from_config, _load_model_from_config
+from mpn_rl.envs import create_env_from_config, load_model_from_config
 from mpn_rl.experiment import ExperimentManager
 
 
@@ -39,12 +39,12 @@ def render_to_plot(args: RenderConfig):
         f"Model type: {config.get('model_type', 'lstm').upper()}, using CPU for rendering\n"
     )
 
-    model = _load_model_from_config(config, device)
+    model = load_model_from_config(config, device)
     checkpoint_name = args.checkpoint if args.checkpoint else "best_model.pt"
     exp_manager.load_model(model, checkpoint_name=checkpoint_name, device="cpu")
     model.eval()
 
-    env = _create_env_from_config(config)
+    env = create_env_from_config(config)
     action_dim = env.action_space.n
     output_path = (
         Path(args.output)

@@ -40,7 +40,7 @@ class TrialEndWrapper(gymnasium.Wrapper):
         return obs, reward, terminated, truncated, info
 
 
-def _create_env_from_config(config, device="cpu", max_episode_steps=500):
+def create_env_from_config(config, device="cpu", max_episode_steps=500):
     """Rebuild the environment used during training from a saved config dict."""
     env_name = config["env_name"]
     env = make_neurogym_env(env_name, **config.get("env_kwargs", {}))
@@ -50,9 +50,9 @@ def _create_env_from_config(config, device="cpu", max_episode_steps=500):
     return TrialEndWrapper(env)
 
 
-def _load_model_from_config(config, device):
+def load_model_from_config(config, device):
     """Reconstruct the trained model (ActorCriticNet or SupervisedNet) from config."""
-    env = _create_env_from_config(config, device)
+    env = create_env_from_config(config, device)
     input_dim = env.observation_space.shape[0]
     output_dim = env.action_space.n
     env.close()

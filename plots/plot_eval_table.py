@@ -18,7 +18,7 @@ import torch
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from mpn_rl.envs import _create_env_from_config
+from mpn_rl.envs import create_env_from_config
 from mpn_rl.evaluation import evaluate_actorcritic
 from mpn_rl.experiment import find_experiment_files, load_experiments
 from mpn_rl.models.actor_critic import ActorCriticNet
@@ -114,7 +114,7 @@ for _, row in best_df.iterrows():
     with open(cfg_path) as f:
         config = json.load(f)
 
-    env_tmp = _create_env_from_config(config)
+    env_tmp = create_env_from_config(config)
     model = ActorCriticNet(
         input_dim=env_tmp.observation_space.shape[0],
         output_dim=env_tmp.action_space.n,
@@ -135,7 +135,7 @@ for _, row in best_df.iterrows():
     print(f"Evaluating {model_type:12s} on {env_name}...")
     ep_rewards, _ = evaluate_actorcritic(
         model,
-        lambda cfg=config: _create_env_from_config(cfg),
+        lambda cfg=config: create_env_from_config(cfg),
         NUM_EPISODES,
         config.get("max_episode_steps", 500),
         seed=0,

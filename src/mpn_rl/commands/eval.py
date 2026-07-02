@@ -6,7 +6,7 @@ import numpy as np
 import tyro
 
 from mpn_rl.device import get_device
-from mpn_rl.envs import _create_env_from_config, _load_model_from_config
+from mpn_rl.envs import create_env_from_config, load_model_from_config
 from mpn_rl.evaluation import evaluate_actorcritic, evaluate_supervised
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.seeding import seed_rngs
@@ -51,7 +51,7 @@ def evaluate(args: EvalConfig):
     print(f"Algorithm:  {algorithm.upper()}")
     print(f"Model type: {config.get('model_type', 'lstm').upper()}\n")
 
-    model = _load_model_from_config(config, device)
+    model = load_model_from_config(config, device)
     checkpoint_name = args.checkpoint if args.checkpoint else "best_model.pt"
     exp_manager.load_model(model, checkpoint_name=checkpoint_name, device=str(device))
     print(f"Loaded checkpoint: {checkpoint_name}\n")
@@ -85,7 +85,7 @@ def _eval_actorcritic(args, config, model, device):
     print(f"Evaluating for {num_episodes} episodes\n")
     rewards, lengths = evaluate_actorcritic(
         model,
-        lambda: _create_env_from_config(config),
+        lambda: create_env_from_config(config),
         num_episodes,
         args.max_episode_steps,
         args.seed,

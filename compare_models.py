@@ -26,7 +26,7 @@ import numpy as np
 import torch
 
 import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / TemporalOrder10-v0 / TemporalOrder20-v0
-from mpn_rl.envs import _create_env_from_config, _load_model_from_config
+from mpn_rl.envs import create_env_from_config, load_model_from_config
 from mpn_rl.evaluation import evaluate_actorcritic
 from mpn_rl.experiment import ExperimentManager
 
@@ -152,7 +152,7 @@ def load_model_from_experiment(
             f"No best_model.pt found for experiment '{experiment_name}'"
         )
 
-    model = _load_model_from_config(config, device)
+    model = load_model_from_config(config, device)
     exp_manager.load_model(model, checkpoint_name="best_model.pt", device=str(device))
     model.eval()
 
@@ -175,7 +175,7 @@ def evaluate_model_rewards(
     for seed in seeds:
         ep_rewards, _ = evaluate_actorcritic(
             model,
-            lambda cfg=config: _create_env_from_config(cfg, device=device),
+            lambda cfg=config: create_env_from_config(cfg, device=device),
             num_episodes=1,
             max_steps=max_steps,
             seed=seed,
@@ -196,7 +196,7 @@ def evaluate_random_rewards(
     """
     rewards = []
     for seed in seeds:
-        env = _create_env_from_config(config)
+        env = create_env_from_config(config)
         env.unwrapped.rng = np.random.RandomState(seed)
         action_rng = np.random.RandomState(seed)
         action_dim = env.action_space.n
