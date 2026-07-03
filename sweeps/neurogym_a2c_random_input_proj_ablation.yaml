@@ -18,7 +18,7 @@ random_proj_dim: [null, 10]
 seed: [1, 2, 3, 4]
 device: cpu
 algorithm:
-  algorithm: a2c
+  algorithm: a2c-episodic
   num_episodes: 200000
   eval_every_n_episodes: 50
   num_eval_episodes: 10

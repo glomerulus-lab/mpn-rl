@@ -5,7 +5,12 @@ from textwrap import dedent
 import pytest
 from pydantic import ValidationError
 
-from mpn_rl.configs import MPNConfig, TrainConfig, resolve_train_config
+from mpn_rl.configs import (
+    A2CVectorizedConfig,
+    MPNConfig,
+    TrainConfig,
+    resolve_train_config,
+)
 
 
 def test_resolve_train_config_uses_defaults_without_config() -> None:
@@ -46,6 +51,15 @@ def test_m_detach_update_allows_learned_eta_and_lambda() -> None:
     MPNConfig(m_detach="update")
 
 
+def test_vectorized_budget_accepts_exactly_one_rollout() -> None:
+    A2CVectorizedConfig(num_envs=8, num_steps=128, total_frames=1024)
+
+
+def test_vectorized_budget_rejects_below_one_rollout() -> None:
+    with pytest.raises(ValidationError):
+        A2CVectorizedConfig(num_envs=8, num_steps=128, total_frames=1023)
+
+
 def test_missing_discriminator_is_explained() -> None:
     with pytest.raises(ValidationError) as exc:
         TrainConfig(algorithm={"gamma": 0.9})
@@ -55,7 +69,7 @@ def test_missing_discriminator_is_explained() -> None:
         error["msg"]
         == dedent("""\
         Invalid configuration:
-          - algorithm: no algorithm selected — set 'algorithm' to one of: a2c, supervised.""")
+          - algorithm: no algorithm selected — set 'algorithm' to one of: a2c-episodic, a2c-vectorized, supervised.""")
     )
 
 
@@ -63,9 +77,12 @@ def test_unknown_algorithm_is_explained() -> None:
     with pytest.raises(ValidationError) as exc:
         TrainConfig(algorithm={"algorithm": "a3c"})
     (error,) = exc.value.errors()
-    assert error["msg"] == dedent("""\
+    assert (
+        error["msg"]
+        == dedent("""\
         Invalid configuration:
-          - algorithm: unknown algorithm 'a3c' — choose one of: a2c, supervised.""")
+          - algorithm: unknown algorithm 'a3c' — choose one of: a2c-episodic, a2c-vectorized, supervised.""")
+    )
 
 
 def test_unrecognized_field_reports_its_dotted_path() -> None:

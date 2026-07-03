@@ -16,7 +16,7 @@ num_layers: 1
 learning_rate: 0.001
 device: gpu
 algorithm:
-  algorithm: a2c
+  algorithm: a2c-episodic
   total_frames: 100000
   max_episode_steps: 1000
   entropy_coef: 0.01

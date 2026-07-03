@@ -45,7 +45,7 @@ def evaluate(args: EvalConfig):
 
     exp_manager = ExperimentManager.load(args.experiments_dir, args.experiment_name)
     config = exp_manager.config
-    algorithm = config.get("algorithm", "a2c")
+    algorithm = config.get("algorithm", "a2c-episodic")
 
     device = get_device(args.device)
     print(f"Algorithm:  {algorithm.upper()}")
@@ -63,7 +63,7 @@ def evaluate(args: EvalConfig):
                 "is a supervised experiment (use --num-eval-sequences)"
             )
         _eval_supervised(args, config, model, device)
-    elif algorithm == "a2c":
+    elif algorithm.startswith("a2c"):
         if args.num_eval_sequences is not None:
             raise ValueError(
                 f"--num-eval-sequences applies to supervised, but "

@@ -38,7 +38,7 @@ seed: [1, 2, 3]
 device: cpu
 
 algorithm:
-  algorithm: a2c
+  algorithm: a2c-episodic
   num_episodes: 200000
   eval_every_n_episodes: 50
   num_eval_episodes: 10

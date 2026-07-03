@@ -1,7 +1,7 @@
 """Recurrent core shared by the A2C and supervised models."""
 
 import math
-from typing import Literal
+from typing import Literal, overload
 
 import torch
 import torch.nn as nn
@@ -11,6 +11,75 @@ from mpn_rl.nn.mpn import MPN, RandomInputProjection
 RecurrentState = (
     torch.Tensor | tuple[torch.Tensor, torch.Tensor] | list[torch.Tensor] | None
 )
+
+
+@overload
+def reset_recurrent_state(state: None, done: torch.Tensor) -> None: ...
+
+
+@overload
+def reset_recurrent_state(state: torch.Tensor, done: torch.Tensor) -> torch.Tensor: ...
+
+
+@overload
+def reset_recurrent_state(
+    state: tuple[torch.Tensor, torch.Tensor], done: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]: ...
+
+
+@overload
+def reset_recurrent_state(
+    state: list[torch.Tensor], done: torch.Tensor
+) -> list[torch.Tensor]: ...
+
+
+def reset_recurrent_state(state: RecurrentState, done: torch.Tensor) -> RecurrentState:
+    """Zero the state slice of each environment that just ended an episode.
+
+    done is (num_envs,) with 1.0 where an env reset; only those envs' slices are
+    cleared.
+    """
+    if state is None:
+        return None
+    keep = 1.0 - done
+    (num_envs,) = done.shape
+    if isinstance(state, tuple):  # LSTM: (num_layers, num_envs, hidden)
+        h, c = state
+        mask = keep.view(1, num_envs, 1)
+        return mask * h, mask * c
+    if isinstance(state, list):  # MPN: (num_envs, hidden, input)
+        return [keep.view(num_envs, 1, 1) * m for m in state]
+    return keep.view(1, num_envs, 1) * state  # RNN: (num_layers, num_envs, hidden)
+
+
+@overload
+def detach_recurrent_state(state: None) -> None: ...
+
+
+@overload
+def detach_recurrent_state(state: torch.Tensor) -> torch.Tensor: ...
+
+
+@overload
+def detach_recurrent_state(
+    state: tuple[torch.Tensor, torch.Tensor],
+) -> tuple[torch.Tensor, torch.Tensor]: ...
+
+
+@overload
+def detach_recurrent_state(state: list[torch.Tensor]) -> list[torch.Tensor]: ...
+
+
+def detach_recurrent_state(state: RecurrentState) -> RecurrentState:
+    """Detach the recurrent state to cut the gradient graph between updates."""
+    if state is None:
+        return None
+    if isinstance(state, tuple):
+        h, c = state
+        return h.detach(), c.detach()
+    if isinstance(state, list):
+        return [s.detach() for s in state]
+    return state.detach()
 
 
 class RecurrentCore(nn.Module):

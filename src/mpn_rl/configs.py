@@ -88,8 +88,8 @@ class AlgorithmConfig(BaseModel, extra="forbid"):
     pass
 
 
-class A2CConfig(AlgorithmConfig):
-    algorithm: Literal["a2c"] = "a2c"
+class A2CEpisodicConfig(AlgorithmConfig):
+    algorithm: Literal["a2c-episodic"] = "a2c-episodic"
 
     max_episode_steps: int = Field(500, ge=1)
     tbptt_len: Annotated[
@@ -115,6 +115,48 @@ class A2CConfig(AlgorithmConfig):
         Field(ge=1),
     ] = 50
     num_eval_episodes: int = Field(10, ge=1)
+
+
+class A2CVectorizedConfig(AlgorithmConfig):
+    algorithm: Literal["a2c-vectorized"] = "a2c-vectorized"
+
+    num_envs: int = Field(8, ge=1)
+    num_steps: Annotated[
+        int,
+        tyro.conf.arg(help="Steps per env per rollout (the truncated-BPTT window)"),
+        Field(ge=1),
+    ] = 128
+    total_frames: int = Field(500000, ge=1)
+
+    gamma: float = Field(0.98, ge=0, le=1)
+    gae_lambda: float = Field(0.95, ge=0, le=1)
+    entropy_coef: float = Field(0.01, ge=0)
+    value_coef: float = Field(0.5, ge=0)
+    normalize_advantages: bool = False
+
+    eval_max_episode_steps: Annotated[
+        int,
+        tyro.conf.arg(help="Max steps per episode during evaluation rollouts"),
+        Field(ge=1),
+    ] = 500
+    eval_every_n_iters: Annotated[
+        int,
+        tyro.conf.arg(
+            help="Evaluate/log/checkpoint every N training iterations (rollouts)"
+        ),
+        Field(ge=1),
+    ] = 25
+    num_eval_episodes: int = Field(10, ge=1)
+
+    @model_validator(mode="after")
+    def _budget_covers_a_rollout(self) -> "A2CVectorizedConfig":
+        batch = self.num_envs * self.num_steps
+        if self.total_frames < batch:
+            raise ValueError(
+                f"total_frames ({self.total_frames}) must be >= num_envs*num_steps "
+                f"({batch}) so at least one rollout runs (num_iterations would be 0)."
+            )
+        return self
 
 
 class SupervisedConfig(AlgorithmConfig):
@@ -149,12 +191,13 @@ class SupervisedConfig(AlgorithmConfig):
     num_eval_sequences: int = Field(1000, ge=1)
 
 
-_ALGORITHM_TAGS = ["a2c", "supervised"]
+_ALGORITHM_TAGS = ["a2c-episodic", "a2c-vectorized", "supervised"]
 
 
 Algorithm = Annotated[
     Union[
-        Annotated[A2CConfig, tyro.conf.subcommand("a2c")],
+        Annotated[A2CEpisodicConfig, tyro.conf.subcommand("a2c-episodic")],
+        Annotated[A2CVectorizedConfig, tyro.conf.subcommand("a2c-vectorized")],
         Annotated[SupervisedConfig, tyro.conf.subcommand("supervised")],
     ],
     Field(discriminator="algorithm"),
@@ -218,7 +261,7 @@ class TrainConfig(BaseModel, extra="forbid"):
     ] = 0.0
     model: Model = Field(default_factory=LSTMConfig)
 
-    algorithm: Algorithm = Field(default_factory=A2CConfig)
+    algorithm: Algorithm = Field(default_factory=A2CEpisodicConfig)
 
     learning_rate: float = Field(1e-4, gt=0)
     weight_decay: float = Field(0.0, ge=0)

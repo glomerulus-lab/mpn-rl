@@ -40,14 +40,18 @@ class TrialEndWrapper(gymnasium.Wrapper):
         return obs, reward, terminated, truncated, info
 
 
-def create_env_from_config(config, device="cpu", max_episode_steps=500):
-    """Rebuild the environment used during training from a saved config dict."""
-    env_name = config["env_name"]
-    env = make_neurogym_env(env_name, **config.get("env_kwargs", {}))
+def make_neurogym_a2c_env(env_name: str, env_kwargs: dict[str, Any]) -> TrialEndWrapper:
+    """neurogym env with A2C reward shaping (fail/miss = -1) and per-trial episode ends."""
+    env = make_neurogym_env(env_name, **env_kwargs)
     for key in ("fail", "miss"):
         if key in env.unwrapped.rewards:
             env.unwrapped.rewards[key] = -1.0
     return TrialEndWrapper(env)
+
+
+def create_env_from_config(config, device="cpu", max_episode_steps=500):
+    """Rebuild the environment used during training from a saved config dict."""
+    return make_neurogym_a2c_env(config["env_name"], config.get("env_kwargs", {}))
 
 
 def load_model_from_config(config, device):
@@ -56,7 +60,7 @@ def load_model_from_config(config, device):
     input_dim = env.observation_space.shape[0]
     output_dim = env.action_space.n
     env.close()
-    algorithm = config.get("algorithm", "a2c")
+    algorithm = config.get("algorithm", "a2c-episodic")
     model_cls = SupervisedNet if algorithm == "supervised" else ActorCriticNet
     model = model_cls(
         input_dim=input_dim,

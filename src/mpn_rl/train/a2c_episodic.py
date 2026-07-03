@@ -2,7 +2,7 @@ import math
 import random
 import sys
 from pathlib import Path
-from typing import Any, Callable, NamedTuple
+from typing import Any
 
 import gymnasium
 import numpy as np
@@ -11,84 +11,22 @@ import torch.nn.functional as F
 import tqdm
 
 import mpn_rl
-from mpn_rl.configs import A2CConfig, TrainConfig
+from mpn_rl.configs import A2CEpisodicConfig, TrainConfig
 from mpn_rl.device import get_device
-from mpn_rl.envs import TrialEndWrapper, make_neurogym_env
-from mpn_rl.evaluation import evaluate_actorcritic
-from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
+from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
+from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.oracle_agents import get_oracle_reward
+from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
+from mpn_rl.train.a2c_common import (
+    A2CEvalMetricRow,
+    A2CTrainMetricRow,
+    evaluate_a2c_with_oracle,
+)
+from mpn_rl.train.advantages import compute_monte_carlo_returns
 
 
-def _compute_returns_episode(
-    rewards: list[float], dones: list[float], next_value: float, gamma: float
-) -> list[float]:
-    """List-based return computation matching the reference repo."""
-    R = next_value
-    returns: list[float] = []
-    for step in reversed(range(len(rewards))):
-        R = rewards[step] + gamma * R * (1 - dones[step])
-        returns.insert(0, R)
-    return returns
-
-
-class _A2CTrainMetricRow(TrainMetricRow):
-    frame: int
-    episode: int
-    loss: float
-    critic_loss: float
-    ep_reward: float
-    length: int
-
-
-class _A2CEvalMetricRow(EvalMetricRow):
-    reward: float
-    reward_std: float
-    oracle_reward: float
-    pct_oracle: float | None
-
-
-class _EvalResult(NamedTuple):
-    reward: float
-    reward_std: float
-    oracle_reward: float
-    pct_oracle: float
-
-
-def _evaluate(
-    model: ActorCriticNet,
-    make_env: Callable[[], TrialEndWrapper],
-    env_name: str,
-    num_eval_episodes: int,
-    max_episode_steps: int,
-    eval_seed: int,
-    device: torch.device,
-) -> _EvalResult:
-    eval_rewards, _ = evaluate_actorcritic(
-        model,
-        make_env,
-        num_eval_episodes,
-        max_episode_steps,
-        eval_seed,
-        device,
-    )
-    eval_reward = float(np.mean(eval_rewards))
-    eval_reward_std = float(np.std(eval_rewards))
-    oracle_reward = get_oracle_reward(
-        env_name,
-        n_episodes=num_eval_episodes,
-        max_steps=max_episode_steps,
-        seed=eval_seed,
-        env_factory=make_env,
-    )
-    pct_oracle = (
-        (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else float("nan")
-    )
-    return _EvalResult(eval_reward, eval_reward_std, oracle_reward, pct_oracle)
-
-
-def train_a2c(
+def train_a2c_episodic(
     args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
 ) -> None:
     """Train on NeuroGym env using episode-based A2C with full BPTT.
@@ -98,7 +36,7 @@ def train_a2c(
     Supports rnn, lstm, mpn, mpn-frozen.
     """
     algorithm = args.algorithm
-    assert isinstance(algorithm, A2CConfig)
+    assert isinstance(algorithm, A2CEpisodicConfig)
     seed_rngs(args.seed)
     # Single-threaded sequential RL with tiny nets: 1 thread is fastest and keeps
     # a job from oversubscribing its CPU slot (see the Condor env in sweep.py).
@@ -114,11 +52,7 @@ def train_a2c(
     print()
 
     def make_env() -> TrialEndWrapper:
-        env = make_neurogym_env(args.env_name, **env_kwargs)
-        for key in ("fail", "miss"):
-            if key in env.unwrapped.rewards:
-                env.unwrapped.rewards[key] = -1.0
-        return TrialEndWrapper(env)
+        return make_neurogym_a2c_env(args.env_name, env_kwargs)
 
     # Build one env to get dims, then close it
     _tmp = make_env()
@@ -220,7 +154,7 @@ def train_a2c(
                     _, next_value, _ = model(obs_t, state)
                     next_value = next_value.squeeze().item() * (1.0 - float(done))
 
-                returns = _compute_returns_episode(
+                returns = compute_monte_carlo_returns(
                     chunk_rewards, chunk_dones, next_value, algorithm.gamma
                 )
 
@@ -247,12 +181,7 @@ def train_a2c(
                 optimizer.step()
 
                 # Detach state to cut gradient graph between chunks
-                if isinstance(state, tuple):
-                    state = tuple(s.detach() for s in state)
-                elif isinstance(state, list):
-                    state = [s.detach() for s in state]
-                elif state is not None:
-                    state = state.detach()
+                state = detach_recurrent_state(state)
 
                 chunk_log_probs = []
                 chunk_values = []
@@ -271,7 +200,7 @@ def train_a2c(
             last_eval_episode = episode
             eval_seed = int(_eval_rng.integers(0, 2**31))
 
-            eval_result = _evaluate(
+            eval_result = evaluate_a2c_with_oracle(
                 model,
                 make_env,
                 args.env_name,
@@ -287,7 +216,7 @@ def train_a2c(
             last_critic_loss = critic_loss.item() if critic_loss is not None else 0.0
 
             exp_manager.append_metrics(
-                _A2CTrainMetricRow(
+                A2CTrainMetricRow(
                     frame=total_frames,
                     episode=episode,
                     loss=last_actor_loss,
@@ -295,7 +224,7 @@ def train_a2c(
                     ep_reward=avg_ep_reward,
                     length=step + 1,
                 ),
-                _A2CEvalMetricRow(
+                A2CEvalMetricRow(
                     reward=eval_result.reward,
                     reward_std=eval_result.reward_std,
                     oracle_reward=eval_result.oracle_reward,
