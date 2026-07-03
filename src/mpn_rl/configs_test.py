@@ -73,6 +73,18 @@ def test_missing_discriminator_is_explained() -> None:
     )
 
 
+def test_missing_model_discriminator_is_explained() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(model={"eta_init": 0.5})
+    (error,) = exc.value.errors()
+    assert (
+        error["msg"]
+        == dedent("""\
+        Invalid configuration:
+          - model: no model selected — set 'model_type' to one of: lstm, rnn, mpn, mpn-frozen.""")
+    )
+
+
 def test_unknown_algorithm_is_explained() -> None:
     with pytest.raises(ValidationError) as exc:
         TrainConfig(algorithm={"algorithm": "a3c"})
@@ -83,6 +95,15 @@ def test_unknown_algorithm_is_explained() -> None:
         Invalid configuration:
           - algorithm: unknown algorithm 'a3c' — choose one of: a2c-episodic, a2c-vectorized, supervised.""")
     )
+
+
+def test_unknown_model_is_explained() -> None:
+    with pytest.raises(ValidationError) as exc:
+        TrainConfig(model={"model_type": "gru"})
+    (error,) = exc.value.errors()
+    assert error["msg"] == dedent("""\
+        Invalid configuration:
+          - model: unknown model 'gru' — choose one of: lstm, rnn, mpn, mpn-frozen.""")
 
 
 def test_unrecognized_field_reports_its_dotted_path() -> None:

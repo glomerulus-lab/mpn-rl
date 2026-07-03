@@ -73,6 +73,9 @@ class MPNFrozenConfig(ModelConfig):
     mpn_bias: bool = True
 
 
+_MODEL_TAGS = ["lstm", "rnn", "mpn", "mpn-frozen"]
+
+
 Model = Annotated[
     Union[
         Annotated[LSTMConfig, tyro.conf.subcommand("lstm")],
@@ -214,17 +217,21 @@ Algorithm = Annotated[
 ]
 
 
+_UNION_TAGS = {"model_type": _MODEL_TAGS, "algorithm": _ALGORITHM_TAGS}
+
+
 def _friendly_error(error: ErrorDetails) -> str:
     field = ".".join(str(part) for part in error["loc"]) or "(config)"
-    tags = ", ".join(_ALGORITHM_TAGS)
     match error["type"]:
         case "union_tag_not_found":
-            return (
-                f"{field}: no algorithm selected — set 'algorithm' to one of: {tags}."
-            )
+            discriminator = error["ctx"]["discriminator"].strip("'")
+            tags = ", ".join(_UNION_TAGS[discriminator])
+            return f"{field}: no {field} selected — set {discriminator!r} to one of: {tags}."
         case "union_tag_invalid":
-            algorithm = error["ctx"]["tag"]
-            return f"{field}: unknown algorithm {algorithm!r} — choose one of: {tags}."
+            discriminator = error["ctx"]["discriminator"].strip("'")
+            tags = ", ".join(_UNION_TAGS[discriminator])
+            tag = error["ctx"]["tag"]
+            return f"{field}: unknown {field} {tag!r} — choose one of: {tags}."
         case "extra_forbidden":
             return f"{field}: unrecognized field."
         case _:
