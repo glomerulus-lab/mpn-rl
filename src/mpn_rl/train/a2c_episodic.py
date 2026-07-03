@@ -244,7 +244,9 @@ def train_a2c_episodic(
             )
 
             eval_rewards_history.append(eval_result.reward)
-            rolling_avg = float(np.mean(eval_rewards_history[-30:]))
+            rolling_avg = float(
+                np.mean(eval_rewards_history[-algorithm.best_model_eval_window :])
+            )
             if rolling_avg > best_rolling_avg:
                 best_rolling_avg = rolling_avg
                 exp_manager.save_model(
@@ -266,6 +268,9 @@ def train_a2c_episodic(
 
     print("\n" + "=" * 60)
     print("Training complete")
-    print(f"Best rolling avg reward (last 30): {best_rolling_avg:.3f}")
+    print(
+        f"Best rolling avg reward (last {algorithm.best_model_eval_window}): "
+        f"{best_rolling_avg:.3f}"
+    )
     print(f"Results saved to: {exp_manager.exp_dir}")
     print("=" * 60)

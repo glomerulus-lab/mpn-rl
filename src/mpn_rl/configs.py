@@ -115,6 +115,11 @@ class A2CEpisodicConfig(AlgorithmConfig):
         Field(ge=1),
     ] = 50
     num_eval_episodes: int = Field(10, ge=1)
+    best_model_eval_window: Annotated[
+        int,
+        tyro.conf.arg(help="Number of recent evals averaged to select best_model.pt"),
+        Field(ge=1),
+    ] = 30
 
 
 class A2CVectorizedConfig(AlgorithmConfig):
@@ -147,6 +152,11 @@ class A2CVectorizedConfig(AlgorithmConfig):
         Field(ge=1),
     ] = 25
     num_eval_episodes: int = Field(10, ge=1)
+    best_model_eval_window: Annotated[
+        int,
+        tyro.conf.arg(help="Number of recent evals averaged to select best_model.pt"),
+        Field(ge=1),
+    ] = 30
 
     @model_validator(mode="after")
     def _budget_covers_a_rollout(self) -> "A2CVectorizedConfig":
