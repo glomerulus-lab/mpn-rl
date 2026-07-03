@@ -50,13 +50,9 @@ class MaskedSequenceSampler:
         seed: int,
     ):
         self._envs = [
-            make_neurogym_env(env_name, **env_kwargs) for _ in range(batch_size)
+            make_neurogym_env(env_name, seed=seed + i, **env_kwargs)
+            for i in range(batch_size)
         ]
-        for i, wrapped_env in enumerate(self._envs):
-            wrapped_env.reset(seed=seed + i)
-            # reset(seed=) seeds gymnasium's RNG, not NeuroGym's trial RNG — seed
-            # that too so trial generation is reproducible.
-            wrapped_env.unwrapped.seed(seed + i)
         self._seq_len = seq_len
         self._response_periods = RESPONSE_PERIODS[env_name]
         self._input_dim: int = self._envs[0].observation_space.shape[0]

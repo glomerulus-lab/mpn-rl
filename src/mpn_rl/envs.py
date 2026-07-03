@@ -11,7 +11,7 @@ from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.models.supervised import SupervisedNet
 
 
-def make_neurogym_env(env_name: str, **env_kwargs: Any) -> Any:
+def make_neurogym_env(env_name: str, seed: int | None = None, **env_kwargs: Any) -> Any:
     """`neurogym.make` with the cosmetic `render_modes` metadata warning filtered.
 
     NeuroGym's built-in env classes declare `metadata` without a `render_modes`
@@ -24,7 +24,13 @@ def make_neurogym_env(env_name: str, **env_kwargs: Any) -> Any:
             message=r".*metadata doesn't include `render_modes`",
             category=UserWarning,
         )
-        return neurogym.make(env_name, **env_kwargs)
+        env = neurogym.make(env_name, **env_kwargs)
+    if seed is not None:
+        # reset(seed=) seeds gymnasium's RNG, not NeuroGym's trial RNG — seed
+        # that too so trial generation is reproducible.
+        env.unwrapped.seed(seed)
+        env.reset(seed=seed)
+    return env
 
 
 class TrialEndWrapper(gymnasium.Wrapper):
@@ -44,15 +50,10 @@ def make_neurogym_a2c_env(
     env_name: str, env_kwargs: dict[str, Any], seed: int | None = None
 ) -> TrialEndWrapper:
     """neurogym env with A2C reward shaping (fail/miss = -1) and per-trial episode ends."""
-    env = make_neurogym_env(env_name, **env_kwargs)
+    env = make_neurogym_env(env_name, seed=seed, **env_kwargs)
     for key in ("fail", "miss"):
         if key in env.unwrapped.rewards:
             env.unwrapped.rewards[key] = -1.0
-    if seed is not None:
-        # reset(seed=) seeds gymnasium's RNG, not NeuroGym's trial RNG — seed
-        # that too so trial generation is reproducible.
-        env.unwrapped.seed(seed)
-        env.reset(seed=seed)
     return TrialEndWrapper(env)
 
 
