@@ -86,7 +86,7 @@ def train_a2c_episodic(
         weight_decay=args.weight_decay,
     )
 
-    env = make_env()
+    env = make_neurogym_a2c_env(args.env_name, env_kwargs, seed=args.seed)
     ep_rewards: list[float] = []
     eval_rewards_history: list[float] = []
     total_frames = 0

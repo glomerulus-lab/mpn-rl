@@ -40,12 +40,19 @@ class TrialEndWrapper(gymnasium.Wrapper):
         return obs, reward, terminated, truncated, info
 
 
-def make_neurogym_a2c_env(env_name: str, env_kwargs: dict[str, Any]) -> TrialEndWrapper:
+def make_neurogym_a2c_env(
+    env_name: str, env_kwargs: dict[str, Any], seed: int | None = None
+) -> TrialEndWrapper:
     """neurogym env with A2C reward shaping (fail/miss = -1) and per-trial episode ends."""
     env = make_neurogym_env(env_name, **env_kwargs)
     for key in ("fail", "miss"):
         if key in env.unwrapped.rewards:
             env.unwrapped.rewards[key] = -1.0
+    if seed is not None:
+        # reset(seed=) seeds gymnasium's RNG, not NeuroGym's trial RNG — seed
+        # that too so trial generation is reproducible.
+        env.unwrapped.seed(seed)
+        env.reset(seed=seed)
     return TrialEndWrapper(env)
 
 

@@ -2,7 +2,7 @@ import math
 import sys
 from collections import deque
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import gymnasium
 import numpy as np
@@ -49,16 +49,19 @@ def train_a2c_vectorized(
     device = get_device(args.device)
     print()
 
-    def make_env() -> TrialEndWrapper:
-        return make_neurogym_a2c_env(args.env_name, env_kwargs)
+    def make_env(seed: int | None = None) -> TrialEndWrapper:
+        return make_neurogym_a2c_env(args.env_name, env_kwargs, seed=seed)
 
-    def make_train_env() -> gymnasium.Env[Any, Any]:
-        return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
-            make_env()
-        )
+    def make_train_env(seed: int) -> Callable[[], gymnasium.Env[Any, Any]]:
+        def thunk() -> gymnasium.Env[Any, Any]:
+            return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
+                make_env(seed)
+            )
+
+        return thunk
 
     envs = gymnasium.vector.SyncVectorEnv(
-        [make_train_env for _ in range(algorithm.num_envs)]
+        [make_train_env(args.seed + i) for i in range(algorithm.num_envs)]
     )
     assert envs.single_observation_space.shape is not None
     assert isinstance(envs.single_action_space, gymnasium.spaces.Discrete)
@@ -103,7 +106,7 @@ def train_a2c_vectorized(
     last_length = 0
     _eval_rng = np.random.default_rng(seed=42)
 
-    obs, _ = envs.reset(seed=args.seed)
+    obs, _ = envs.reset()
     obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
     state = None
 
