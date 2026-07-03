@@ -51,6 +51,15 @@ def test_m_detach_update_allows_learned_eta_and_lambda() -> None:
     MPNConfig(m_detach="update")
 
 
+def test_lambda_init_at_max_is_allowed() -> None:
+    MPNConfig(lambda_init=0.9, lambda_max=0.9)
+
+
+def test_lambda_init_above_max_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        MPNConfig(lambda_init=0.999, lambda_max=0.99)
+
+
 def test_vectorized_budget_accepts_exactly_one_rollout() -> None:
     A2CVectorizedConfig(num_envs=8, num_steps=128, total_frames=1024)
 

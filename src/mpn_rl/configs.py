@@ -57,6 +57,15 @@ class MPNConfig(ModelConfig):
     ] = "none"
 
     @model_validator(mode="after")
+    def _lambda_init_within_max(self) -> "MPNConfig":
+        if self.lambda_init > self.lambda_max:
+            raise ValueError(
+                f"lambda_init ({self.lambda_init}) must be <= lambda_max "
+                f"({self.lambda_max})."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _frozen_required_when_m_detach_all(self) -> "MPNConfig":
         if self.m_detach == "all" and not (self.eta_frozen and self.lambda_frozen):
             raise ValueError(
