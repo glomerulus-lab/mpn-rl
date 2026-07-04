@@ -81,3 +81,8 @@ RL-with-scale-invariant-memory/
 RL-scale-invarient-memory-modified/
 old/
 workspace.code-workspace
+
+# Jupyter runtime state
+.ipynb_checkpoints/
+.jupyter/
+.jupyter_ystore.db*

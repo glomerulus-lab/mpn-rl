@@ -18,6 +18,7 @@ from mpn_rl.experiment import (
     TrainMetricRow,
     find_experiment_files,
     load_experiments,
+    load_metrics,
 )
 
 
@@ -200,9 +201,16 @@ def _touch(path: Path) -> None:
     path.write_text("{}")
 
 
-def _write_config(path: Path, config: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config))
+def _write_config(experiment_dir: Path, config: dict[str, Any]) -> None:
+    experiment_dir.mkdir(parents=True, exist_ok=True)
+    (experiment_dir / "config.json").write_text(json.dumps(config))
+
+
+def _write_metrics(experiment_dir: Path, rows: list[dict[str, Any]]) -> None:
+    experiment_dir.mkdir(parents=True, exist_ok=True)
+    (experiment_dir / "metrics.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in rows)
+    )
 
 
 def test_find_experiment_files_scans_experiments_and_results() -> None:
@@ -230,9 +238,7 @@ def test_load_experiments_adds_path_and_flat_config_columns() -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         run_dir = root / "results" / "swp" / "experiments" / "run1"
-        _write_config(
-            run_dir / "config.json", {"model_type": "mpn", "activation": "tanh"}
-        )
+        _write_config(run_dir, {"model_type": "mpn", "activation": "tanh"})
         df = load_experiments(root=root)
     assert df.loc[0, "model_type"] == "mpn"
     assert df.loc[0, "activation"] == "tanh"
@@ -243,13 +249,90 @@ def test_load_experiments_unions_heterogeneous_configs() -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         _write_config(
-            root / "experiments" / "mpn-run" / "config.json",
+            root / "experiments" / "mpn-run",
             {"model_type": "mpn", "mpn_bias": True},
         )
         _write_config(
-            root / "experiments" / "lstm-run" / "config.json",
+            root / "experiments" / "lstm-run",
             {"model_type": "lstm"},
         )
         df = load_experiments(root=root).set_index("model_type")
     assert df.loc["mpn", "mpn_bias"]
     assert pd.isna(df.loc["lstm", "mpn_bias"])
+
+
+def test_load_metrics_loads_a_single_sweep() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results = Path(directory)
+        run = results / "sweep_a" / "experiments" / "run_1"
+        _write_config(run, {"gae_lambda": 0.5})
+        _write_metrics(
+            run,
+            [
+                {"frame": 1, "pct_oracle": 10.0},
+                {"frame": 2, "pct_oracle": 20.0},
+            ],
+        )
+        df = load_metrics("sweep_a", results=results)
+    expected = pd.DataFrame(
+        {"frame": [1, 2], "pct_oracle": [10.0, 20.0], "gae_lambda": [0.5, 0.5]}
+    )
+    pd.testing.assert_frame_equal(df, expected)
+
+
+def test_load_metrics_joins_each_experiment_to_its_own_config() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results = Path(directory)
+        experiments = results / "sweep_a" / "experiments"
+        _write_config(experiments / "run_1", {"gae_lambda": 0.0})
+        _write_metrics(experiments / "run_1", [{"frame": 1, "pct_oracle": 10.0}])
+        _write_config(experiments / "run_2", {"gae_lambda": 1.0})
+        _write_metrics(experiments / "run_2", [{"frame": 1, "pct_oracle": 90.0}])
+        df = load_metrics("sweep_a", results=results)
+    df = df.sort_values("gae_lambda", ignore_index=True)
+    expected = pd.DataFrame(
+        {"frame": [1, 1], "pct_oracle": [10.0, 90.0], "gae_lambda": [0.0, 1.0]}
+    )
+    pd.testing.assert_frame_equal(df, expected)
+
+
+def test_load_metrics_keeps_single_experiment_name_column() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results = Path(directory)
+        run = results / "sweep_a" / "experiments" / "run_1"
+        _write_config(run, {"experiment_name": "run_1", "gae_lambda": 0.5})
+        _write_metrics(
+            run, [{"experiment_name": "run_1", "frame": 1, "pct_oracle": 10.0}]
+        )
+        df = load_metrics("sweep_a", results=results)
+    assert list(df["experiment_name"]) == ["run_1"]
+    assert "experiment_name_x" not in df.columns
+
+
+def test_load_metrics_skips_experiments_without_metrics() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results = Path(directory)
+        experiments = results / "sweep_a" / "experiments"
+        _write_config(experiments / "run_1", {"gae_lambda": 0.0})
+        _write_metrics(experiments / "run_1", [{"frame": 1, "pct_oracle": 10.0}])
+        # run_2 has started (config.json) but not yet written any metrics.
+        _write_config(experiments / "run_2", {"gae_lambda": 1.0})
+        df = load_metrics("sweep_a", results=results)
+    expected = pd.DataFrame({"frame": [1], "pct_oracle": [10.0], "gae_lambda": [0.0]})
+    pd.testing.assert_frame_equal(df, expected)
+
+
+def test_load_metrics_errors_when_sweep_missing() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        with pytest.raises(FileNotFoundError):
+            load_metrics("no_such_sweep", results=Path(directory))
+
+
+def test_load_metrics_errors_when_one_of_several_sweeps_missing() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results = Path(directory)
+        run = results / "sweep_a" / "experiments" / "run_1"
+        _write_config(run, {"gae_lambda": 0.5})
+        _write_metrics(run, [{"frame": 1, "pct_oracle": 10.0}])
+        with pytest.raises(FileNotFoundError):
+            load_metrics("sweep_a", "typo", results=results)

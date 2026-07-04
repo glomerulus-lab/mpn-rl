@@ -12,7 +12,9 @@ import contextlib
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Dict, Optional
@@ -357,3 +359,34 @@ def load_experiments(root: Path = Path()) -> pd.DataFrame:
         config["path"] = str(p.parent)
         records.append(config)
     return pd.DataFrame(records)
+
+
+def load_metrics(*sweeps: str, results: Path = Path("results")) -> pd.DataFrame:
+    """One row per eval across the named sweeps, joined to their config columns."""
+
+    def load_sweep(sweep: str) -> pd.DataFrame:
+        config = load_experiments(results / sweep)
+        if config.empty:
+            raise FileNotFoundError(
+                f"no experiments found for sweep {sweep!r} under {results}"
+            )
+        return config
+
+    configs = pd.concat([load_sweep(sweep) for sweep in sweeps], ignore_index=True)
+
+    def read_rows(path: str) -> list[dict[str, Any]]:
+        metrics_file = Path(path) / "metrics.jsonl"
+        if not metrics_file.exists():
+            return []
+        return [
+            {**json.loads(line), "path": path}
+            for line in metrics_file.read_text().splitlines()
+            if line
+        ]
+
+    with ThreadPoolExecutor() as pool:
+        metrics = list(chain.from_iterable(pool.map(read_rows, configs["path"])))
+    df = pd.DataFrame(metrics)
+
+    overlap = [c for c in df.columns if c != "path" and c in configs.columns]
+    return df.drop(columns=overlap).merge(configs, on="path").drop(columns="path")
