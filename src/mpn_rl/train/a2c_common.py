@@ -2,6 +2,7 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 from mpn_rl.envs import TrialEndWrapper
 from mpn_rl.evaluation import evaluate_actorcritic
@@ -31,6 +32,34 @@ class EvalResult(NamedTuple):
     reward_std: float
     oracle_reward: float
     pct_oracle: float
+
+
+class A2CLosses(NamedTuple):
+    actor: torch.Tensor
+    critic: torch.Tensor
+    total: torch.Tensor
+
+
+def normalize_advantages(advantages: torch.Tensor) -> torch.Tensor:
+    if advantages.std() > 1e-8:
+        return (advantages - advantages.mean()) / advantages.std()
+    return advantages
+
+
+def compute_losses(
+    *,
+    log_probs: torch.Tensor,
+    advantages: torch.Tensor,
+    values: torch.Tensor,
+    value_targets: torch.Tensor,
+    entropy: torch.Tensor,
+    value_coef: float,
+    entropy_coef: float,
+) -> A2CLosses:
+    actor_loss = -(log_probs * advantages).mean()
+    critic_loss = F.mse_loss(values, value_targets)
+    total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
+    return A2CLosses(actor_loss, critic_loss, total_loss)
 
 
 def evaluate_a2c_with_oracle(

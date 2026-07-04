@@ -7,7 +7,6 @@ from typing import Any
 import gymnasium
 import numpy as np
 import torch
-import torch.nn.functional as F
 import tqdm
 
 import mpn_rl
@@ -20,8 +19,11 @@ from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
+    A2CLosses,
     A2CTrainMetricRow,
+    compute_losses,
     evaluate_a2c_with_oracle,
+    normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_monte_carlo_returns
 
@@ -113,7 +115,7 @@ def train_a2c_episodic(
         obs, _ = env.reset(seed=random.randint(0, 10_000_000))
         state = None
         ep_reward = 0.0
-        actor_loss = critic_loss = total_loss = None
+        losses: A2CLosses | None = None
 
         chunk_log_probs = []
         chunk_values = []
@@ -164,19 +166,21 @@ def train_a2c_episodic(
                 entropy = torch.stack(chunk_entropies).mean()
 
                 advantages = returns_t - values_t.detach()
-                if algorithm.normalize_advantages and advantages.std() > 1e-8:
-                    advantages = (advantages - advantages.mean()) / advantages.std()
+                if algorithm.normalize_advantages:
+                    advantages = normalize_advantages(advantages)
 
-                actor_loss = -(log_probs_t * advantages).mean()
-                critic_loss = F.mse_loss(values_t, returns_t.detach())
-                total_loss = (
-                    actor_loss
-                    + algorithm.value_coef * critic_loss
-                    - algorithm.entropy_coef * entropy
+                losses = compute_losses(
+                    log_probs=log_probs_t,
+                    advantages=advantages,
+                    values=values_t,
+                    value_targets=returns_t.detach(),
+                    entropy=entropy,
+                    value_coef=algorithm.value_coef,
+                    entropy_coef=algorithm.entropy_coef,
                 )
 
                 optimizer.zero_grad()
-                total_loss.backward()
+                losses.total.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
                 optimizer.step()
 
@@ -212,8 +216,8 @@ def train_a2c_episodic(
 
             avg_ep_reward = float(np.mean(ep_rewards[-100:])) if ep_rewards else 0.0
 
-            last_actor_loss = actor_loss.item() if actor_loss is not None else 0.0
-            last_critic_loss = critic_loss.item() if critic_loss is not None else 0.0
+            last_actor_loss = losses.actor.item() if losses is not None else 0.0
+            last_critic_loss = losses.critic.item() if losses is not None else 0.0
 
             exp_manager.append_metrics(
                 A2CTrainMetricRow(
