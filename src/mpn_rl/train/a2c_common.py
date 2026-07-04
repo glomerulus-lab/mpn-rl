@@ -41,9 +41,9 @@ class A2CLosses(NamedTuple):
 
 
 def normalize_advantages(advantages: torch.Tensor) -> torch.Tensor:
-    if advantages.std() > 1e-8:
-        return (advantages - advantages.mean()) / advantages.std()
-    return advantages
+    if advantages.numel() <= 1:
+        return torch.zeros_like(advantages)
+    return (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
 
 def compute_losses(
