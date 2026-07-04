@@ -2,7 +2,7 @@ import math
 import sys
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import gymnasium
 import numpy as np
@@ -25,6 +25,47 @@ from mpn_rl.train.a2c_common import (
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_gae
+
+
+class Rollout(NamedTuple):
+    log_probs: torch.Tensor
+    values: torch.Tensor
+    rewards: torch.Tensor
+    dones: torch.Tensor
+    entropies: torch.Tensor
+
+
+class RolloutBuffer:
+    def __init__(self) -> None:
+        self.log_probs: list[torch.Tensor] = []
+        self.values: list[torch.Tensor] = []
+        self.rewards: list[torch.Tensor] = []
+        self.dones: list[torch.Tensor] = []
+        self.entropies: list[torch.Tensor] = []
+
+    def append(
+        self,
+        *,
+        log_prob: torch.Tensor,
+        value: torch.Tensor,
+        reward: torch.Tensor,
+        done: torch.Tensor,
+        entropy: torch.Tensor,
+    ) -> None:
+        self.log_probs.append(log_prob)
+        self.values.append(value)
+        self.rewards.append(reward)
+        self.dones.append(done)
+        self.entropies.append(entropy)
+
+    def stack(self) -> Rollout:
+        return Rollout(
+            log_probs=torch.stack(self.log_probs),
+            values=torch.stack(self.values),
+            rewards=torch.stack(self.rewards),
+            dones=torch.stack(self.dones),
+            entropies=torch.stack(self.entropies),
+        )
 
 
 def train_a2c_vectorized(
@@ -116,16 +157,12 @@ def train_a2c_vectorized(
     pbar = tqdm.tqdm(total=num_iterations, unit="it", disable=not sys.stderr.isatty())
 
     for iteration in range(1, num_iterations + 1):
-        log_probs, values, rewards, dones, entropies = [], [], [], [], []
+        buffer = RolloutBuffer()
 
         for _ in range(n_steps):
             dist, value, state = model(obs, state)
             cat = torch.distributions.Categorical(probs=dist)
             action = cat.sample()
-
-            log_probs.append(cat.log_prob(action))
-            entropies.append(cat.entropy())
-            values.append(value.squeeze(-1))
 
             obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
             obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
@@ -133,8 +170,14 @@ def train_a2c_vectorized(
             # final_observation bootstrapping, not terminated-only masking -- trip here.
             assert not np.any(truncated)
             done = torch.as_tensor(terminated, dtype=torch.float32, device=device)
-            rewards.append(torch.as_tensor(reward, dtype=torch.float32, device=device))
-            dones.append(done)
+
+            buffer.append(
+                log_prob=cat.log_prob(action),
+                value=value.squeeze(-1),
+                reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
+                done=done,
+                entropy=cat.entropy(),
+            )
 
             for fin in info.get("final_info", []):
                 if fin is not None and "episode" in fin:
@@ -149,11 +192,11 @@ def train_a2c_vectorized(
         with torch.no_grad():
             _, next_value, _ = model(obs, state)
 
-        values_t = torch.stack(values)
+        rollout = buffer.stack()
         advantages, targets = compute_gae(
-            torch.stack(rewards),
-            values_t.detach(),
-            torch.stack(dones),
+            rollout.rewards,
+            rollout.values.detach(),
+            rollout.dones,
             next_value.squeeze(-1),
             algorithm.gamma,
             algorithm.gae_lambda,
@@ -161,15 +204,12 @@ def train_a2c_vectorized(
         if algorithm.normalize_advantages:
             advantages = normalize_advantages(advantages)
 
-        log_probs_t = torch.stack(log_probs)
-        entropy = torch.stack(entropies).mean()
-
         losses = compute_losses(
-            log_probs=log_probs_t,
+            log_probs=rollout.log_probs,
             advantages=advantages,
-            values=values_t,
+            values=rollout.values,
             value_targets=targets,
-            entropy=entropy,
+            entropy=rollout.entropies.mean(),
             value_coef=algorithm.value_coef,
             entropy_coef=algorithm.entropy_coef,
         )
