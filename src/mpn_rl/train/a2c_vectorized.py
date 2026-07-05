@@ -161,48 +161,11 @@ class A2CVectorizedTrainer:
         )
 
         for iteration in range(1, self.num_iterations + 1):
-            buffer = RolloutBuffer()
-
-            for _ in range(self.n_steps):
-                dist, value, self.state = self.model(self.obs, self.state)
-                cat = torch.distributions.Categorical(probs=dist)
-                action = cat.sample()
-
-                obs, reward, terminated, truncated, info = self.envs.step(
-                    action.cpu().numpy()
-                )
-                self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
-                # NeuroGym only terminates; truncation (e.g. Atari time limits) would need
-                # final_observation bootstrapping, not terminated-only masking -- trip here.
-                assert not np.any(truncated)
-                done = torch.as_tensor(
-                    terminated, dtype=torch.float32, device=self.device
-                )
-
-                buffer.append(
-                    log_prob=cat.log_prob(action),
-                    value=value.squeeze(-1),
-                    reward=torch.as_tensor(
-                        reward, dtype=torch.float32, device=self.device
-                    ),
-                    done=done,
-                    entropy=cat.entropy(),
-                )
-
-                for fin in info.get("final_info", []):
-                    if fin is not None and "episode" in fin:
-                        self.ep_rewards.append(float(fin["episode"]["r"]))
-                        self.episode += 1
-                        # Last completed episode's length, mirroring the episodic loop's
-                        # `length` field (rather than a rolling mean over the window).
-                        self.last_length = int(fin["episode"]["l"])
-
-                self.state = reset_recurrent_state(self.state, done)
+            rollout = self._collect_rollout()
 
             with torch.no_grad():
                 _, next_value, _ = self.model(self.obs, self.state)
 
-            rollout = buffer.stack()
             advantages, targets = compute_gae(
                 rollout.rewards,
                 rollout.values.detach(),
@@ -297,6 +260,41 @@ class A2CVectorizedTrainer:
             f"Best rolling avg reward (last {self.algorithm.best_model_eval_window}): "
             f"{self.best_rolling_avg:.3f}"
         )
+
+    def _collect_rollout(self) -> Rollout:
+        buffer = RolloutBuffer()
+        for _ in range(self.n_steps):
+            dist, value, self.state = self.model(self.obs, self.state)
+            cat = torch.distributions.Categorical(probs=dist)
+            action = cat.sample()
+
+            obs, reward, terminated, truncated, info = self.envs.step(
+                action.cpu().numpy()
+            )
+            self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
+            # NeuroGym only terminates; truncation (e.g. Atari time limits) would need
+            # final_observation bootstrapping, not terminated-only masking -- trip here.
+            assert not np.any(truncated)
+            done = torch.as_tensor(terminated, dtype=torch.float32, device=self.device)
+
+            buffer.append(
+                log_prob=cat.log_prob(action),
+                value=value.squeeze(-1),
+                reward=torch.as_tensor(reward, dtype=torch.float32, device=self.device),
+                done=done,
+                entropy=cat.entropy(),
+            )
+
+            for fin in info.get("final_info", []):
+                if fin is not None and "episode" in fin:
+                    self.ep_rewards.append(float(fin["episode"]["r"]))
+                    self.episode += 1
+                    # Last completed episode's length, mirroring the episodic loop's
+                    # `length` field (rather than a rolling mean over the window).
+                    self.last_length = int(fin["episode"]["l"])
+
+            self.state = reset_recurrent_state(self.state, done)
+        return buffer.stack()
 
 
 def train_a2c_vectorized(
