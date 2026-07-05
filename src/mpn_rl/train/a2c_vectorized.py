@@ -21,6 +21,7 @@ from mpn_rl.nn.recurrent_core import (
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
+    A2CLosses,
     A2CTrainMetricRow,
     OracleEvaluator,
     compute_losses,
@@ -162,37 +163,7 @@ class A2CVectorizedTrainer:
 
         for iteration in range(1, self.num_iterations + 1):
             rollout = self._collect_rollout()
-
-            with torch.no_grad():
-                _, next_value, _ = self.model(self.obs, self.state)
-
-            advantages, targets = compute_gae(
-                rollout.rewards,
-                rollout.values.detach(),
-                rollout.dones,
-                next_value.squeeze(-1),
-                self.algorithm.gamma,
-                self.algorithm.gae_lambda,
-            )
-            if self.algorithm.normalize_advantages:
-                advantages = normalize_advantages(advantages)
-
-            losses = compute_losses(
-                log_probs=rollout.log_probs,
-                advantages=advantages,
-                values=rollout.values,
-                value_targets=targets,
-                entropy=rollout.entropies.mean(),
-                value_coef=self.algorithm.value_coef,
-                entropy_coef=self.algorithm.entropy_coef,
-            )
-
-            self.optimizer.zero_grad()
-            losses.total.backward()
-            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
-            self.optimizer.step()
-
-            self.state = detach_recurrent_state(self.state)
+            losses = self._update_from_rollout(rollout)
             pbar.update(1)
 
             if (
@@ -295,6 +266,39 @@ class A2CVectorizedTrainer:
 
             self.state = reset_recurrent_state(self.state, done)
         return buffer.stack()
+
+    def _update_from_rollout(self, rollout: Rollout) -> A2CLosses:
+        with torch.no_grad():
+            _, next_value, _ = self.model(self.obs, self.state)
+
+        advantages, targets = compute_gae(
+            rollout.rewards,
+            rollout.values.detach(),
+            rollout.dones,
+            next_value.squeeze(-1),
+            self.algorithm.gamma,
+            self.algorithm.gae_lambda,
+        )
+        if self.algorithm.normalize_advantages:
+            advantages = normalize_advantages(advantages)
+
+        losses = compute_losses(
+            log_probs=rollout.log_probs,
+            advantages=advantages,
+            values=rollout.values,
+            value_targets=targets,
+            entropy=rollout.entropies.mean(),
+            value_coef=self.algorithm.value_coef,
+            entropy_coef=self.algorithm.entropy_coef,
+        )
+
+        self.optimizer.zero_grad()
+        losses.total.backward()
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
+        self.optimizer.step()
+
+        self.state = detach_recurrent_state(self.state)
+        return losses
 
 
 def train_a2c_vectorized(
