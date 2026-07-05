@@ -1,7 +1,6 @@
 import math
 import sys
 from collections import deque
-from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 import gymnasium
@@ -9,7 +8,6 @@ import numpy as np
 import torch
 import tqdm
 
-import mpn_rl
 from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
@@ -81,15 +79,7 @@ def train_a2c_vectorized(
     assert isinstance(algorithm, A2CVectorizedConfig)
     seed_rngs(args.seed)
     torch.set_num_threads(1)
-    print("=" * 60)
-    print("Training with vectorized A2C + GAE on NeuroGym")
-    print("=" * 60)
-    print(f"Code:       {Path(mpn_rl.__file__).parent}")
-    print(f"Experiment: {exp_manager.experiment_name}")
-    print(f"Directory:  {exp_manager.exp_dir}\n")
-
     device = get_device(args.device)
-    print()
 
     def make_env(seed: int | None = None) -> TrialEndWrapper:
         return make_neurogym_a2c_env(args.env_name, env_kwargs, seed=seed)
@@ -115,15 +105,7 @@ def train_a2c_vectorized(
     batch = n_envs * n_steps
     num_iterations = algorithm.total_frames // batch
 
-    print(f"Environment:  {args.env_name}")
-    print(f"Obs dim: {input_dim}, Action dim: {action_dim}")
-    print(f"Model: {args.model.model_type.upper()}, hidden_dim={args.hidden_dim}")
-    print(
-        f"lr={args.learning_rate}, gamma={algorithm.gamma}, "
-        f"gae_lambda={algorithm.gae_lambda}, value_coef={algorithm.value_coef}"
-    )
-    print(f"num_envs={n_envs}, num_steps={n_steps}, batch={batch}")
-    print(f"iterations={num_iterations} (frames={num_iterations * batch})\n")
+    exp_manager.log_training_start("Training with vectorized A2C + GAE on NeuroGym")
 
     model = ActorCriticNet(
         input_dim=input_dim,
@@ -152,8 +134,6 @@ def train_a2c_vectorized(
     obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
     state = None
 
-    print("Starting training...")
-    print("-" * 60)
     pbar = tqdm.tqdm(total=num_iterations, unit="it", disable=not sys.stderr.isatty())
 
     for iteration in range(1, num_iterations + 1):
@@ -284,11 +264,7 @@ def train_a2c_vectorized(
         metadata={"frames": num_iterations * batch, "final": True},
     )
 
-    print("\n" + "=" * 60)
-    print("Training complete")
-    print(
+    exp_manager.log_training_completion(
         f"Best rolling avg reward (last {algorithm.best_model_eval_window}): "
         f"{best_rolling_avg:.3f}"
     )
-    print(f"Results saved to: {exp_manager.exp_dir}")
-    print("=" * 60)

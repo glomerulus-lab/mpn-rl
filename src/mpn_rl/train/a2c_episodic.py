@@ -1,7 +1,6 @@
 import math
 import random
 import sys
-from pathlib import Path
 from typing import Any
 
 import gymnasium
@@ -9,7 +8,6 @@ import numpy as np
 import torch
 import tqdm
 
-import mpn_rl
 from mpn_rl.configs import A2CEpisodicConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
@@ -43,15 +41,7 @@ def train_a2c_episodic(
     # Single-threaded sequential RL with tiny nets: 1 thread is fastest and keeps
     # a job from oversubscribing its CPU slot (see the Condor env in sweep.py).
     torch.set_num_threads(1)
-    print("=" * 60)
-    print("Training with A2C + BPTT on NeuroGym")
-    print("=" * 60)
-    print(f"Code:       {Path(mpn_rl.__file__).parent}")
-    print(f"Experiment: {exp_manager.experiment_name}")
-    print(f"Directory:  {exp_manager.exp_dir}\n")
-
     device = get_device(args.device)
-    print()
 
     def make_env() -> TrialEndWrapper:
         return make_neurogym_a2c_env(args.env_name, env_kwargs)
@@ -64,13 +54,7 @@ def train_a2c_episodic(
     action_dim = int(_tmp.action_space.n)
     _tmp.close()
 
-    print(f"Environment:  {args.env_name}")
-    print(f"Obs dim: {input_dim}, Action dim: {action_dim}")
-    print(f"Model: {args.model.model_type.upper()}, hidden_dim={args.hidden_dim}")
-    print(
-        f"lr={args.learning_rate}, gamma={algorithm.gamma}, value_coef={algorithm.value_coef}"
-    )
-    print(f"total_frames={algorithm.total_frames}\n")
+    exp_manager.log_training_start("Training with A2C + BPTT on NeuroGym")
 
     model = ActorCriticNet(
         input_dim=input_dim,
@@ -95,9 +79,6 @@ def train_a2c_episodic(
     last_eval_episode = 0
     best_rolling_avg = -float("inf")
     _eval_rng = np.random.default_rng(seed=42)
-
-    print("Starting training...")
-    print("-" * 60)
 
     use_ep_limit = algorithm.num_episodes > 0
     pbar_total = algorithm.num_episodes if use_ep_limit else algorithm.total_frames
@@ -270,11 +251,7 @@ def train_a2c_episodic(
         metadata={"total_frames": algorithm.total_frames, "final": True},
     )
 
-    print("\n" + "=" * 60)
-    print("Training complete")
-    print(
+    exp_manager.log_training_completion(
         f"Best rolling avg reward (last {algorithm.best_model_eval_window}): "
         f"{best_rolling_avg:.3f}"
     )
-    print(f"Results saved to: {exp_manager.exp_dir}")
-    print("=" * 60)

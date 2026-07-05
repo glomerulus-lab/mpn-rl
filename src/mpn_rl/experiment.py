@@ -329,6 +329,32 @@ class ExperimentManager:
         for sink in self.sinks:
             sink.append_metrics(train_row, eval_row)
 
+    def log_training_start(self, title: str) -> None:
+        header_keys = {"experiment_name", "experiments_dir"}
+        print()
+        print("=" * 60)
+        print(title)
+        print("=" * 60)
+        print()
+        print(f"Code:       {Path(__file__).parent}")
+        print(f"Experiment: {self.experiment_name}")
+        print(f"Directory:  {self.exp_dir}")
+        print("Config:")
+        for key, value in self._config.items():
+            if key not in header_keys:
+                print(f"  {key}: {value}")
+        print()
+        print("Starting training...")
+        print("-" * 60)
+
+    def log_training_completion(self, summary: str) -> None:
+        print()
+        print("=" * 60)
+        print("Training complete")
+        print(summary)
+        print(f"Results saved to: {self.exp_dir}")
+        print("=" * 60)
+
     def __repr__(self) -> str:
         return f"ExperimentManager('{self.experiment_name}', dir='{self.exp_dir}')"
 

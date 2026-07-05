@@ -1,12 +1,10 @@
 import sys
-from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn.functional as F
 import tqdm
 
-import mpn_rl
 from mpn_rl.configs import SupervisedConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.evaluation import evaluate_supervised
@@ -60,15 +58,7 @@ def train_supervised(
     assert isinstance(algorithm, SupervisedConfig)
     seed_rngs(args.seed)
     torch.set_num_threads(1)
-    print("=" * 60)
-    print("Training with supervised cross-entropy on NeuroGym")
-    print("=" * 60)
-    print(f"Code:       {Path(mpn_rl.__file__).parent}")
-    print(f"Experiment: {exp_manager.experiment_name}")
-    print(f"Directory:  {exp_manager.exp_dir}\n")
-
     device = get_device(args.device)
-    print()
 
     train_sampler = MaskedSequenceSampler(
         args.env_name,
@@ -88,11 +78,7 @@ def train_supervised(
     input_dim = train_sampler.input_dim
     num_classes = train_sampler.num_classes
 
-    print(f"Environment:  {args.env_name}")
-    print(f"Obs dim: {input_dim}, Classes: {num_classes}")
-    print(f"Model: {args.model.model_type.upper()}, hidden_dim={args.hidden_dim}")
-    print(f"lr={args.learning_rate}, l1_coef={algorithm.l1_coef}")
-    print(f"max_iters={algorithm.max_iters}\n")
+    exp_manager.log_training_start("Training with supervised cross-entropy on NeuroGym")
 
     model = SupervisedNet(
         input_dim=input_dim,
@@ -109,9 +95,6 @@ def train_supervised(
         lr=args.learning_rate,
         weight_decay=args.weight_decay,
     )
-
-    print("Starting training...")
-    print("-" * 60)
 
     best_accuracy = -float("inf")
     samples_per_iter = algorithm.batch_size * algorithm.sequence_len
@@ -186,8 +169,4 @@ def train_supervised(
         metadata={"iteration": iteration, "final": True},
     )
 
-    print("\n" + "=" * 60)
-    print("Training complete")
-    print(f"Best eval accuracy: {best_accuracy:.4f}")
-    print(f"Results saved to: {exp_manager.exp_dir}")
-    print("=" * 60)
+    exp_manager.log_training_completion(f"Best eval accuracy: {best_accuracy:.4f}")
