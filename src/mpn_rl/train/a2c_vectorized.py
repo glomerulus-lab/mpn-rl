@@ -18,8 +18,8 @@ from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
     A2CTrainMetricRow,
+    OracleEvaluator,
     compute_losses,
-    evaluate_a2c_with_oracle,
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_gae
@@ -123,12 +123,19 @@ def train_a2c_vectorized(
         weight_decay=args.weight_decay,
     )
 
+    evaluator = OracleEvaluator(
+        make_env,
+        args.env_name,
+        algorithm.num_eval_episodes,
+        algorithm.eval_max_episode_steps,
+        device,
+        seed=42,
+    )
     ep_rewards: deque[float] = deque(maxlen=100)
     eval_rewards_history: list[float] = []
     best_rolling_avg = -float("inf")
     episode = 0
     last_length = 0
-    _eval_rng = np.random.default_rng(seed=42)
 
     obs, _ = envs.reset()
     obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
@@ -204,16 +211,7 @@ def train_a2c_vectorized(
 
         if iteration % algorithm.eval_every_n_iters == 0 or iteration == num_iterations:
             frame = iteration * batch
-            eval_seed = int(_eval_rng.integers(0, 2**31))
-            result = evaluate_a2c_with_oracle(
-                model,
-                make_env,
-                args.env_name,
-                algorithm.num_eval_episodes,
-                algorithm.eval_max_episode_steps,
-                eval_seed,
-                device,
-            )
+            result = evaluator.evaluate(model)
             avg_ep_reward = float(np.mean(ep_rewards)) if ep_rewards else 0.0
 
             exp_manager.append_metrics(

@@ -62,33 +62,43 @@ def compute_losses(
     return A2CLosses(actor_loss, critic_loss, total_loss)
 
 
-def evaluate_a2c_with_oracle(
-    model: ActorCriticNet,
-    make_env: Callable[[], TrialEndWrapper],
-    env_name: str,
-    num_eval_episodes: int,
-    max_episode_steps: int,
-    eval_seed: int,
-    device: torch.device,
-) -> EvalResult:
-    eval_rewards, _ = evaluate_actorcritic(
-        model,
-        make_env,
-        num_eval_episodes,
-        max_episode_steps,
-        eval_seed,
-        device,
-    )
-    eval_reward = float(np.mean(eval_rewards))
-    eval_reward_std = float(np.std(eval_rewards))
-    oracle_reward = get_oracle_reward(
-        env_name,
-        n_episodes=num_eval_episodes,
-        max_steps=max_episode_steps,
-        seed=eval_seed,
-        env_factory=make_env,
-    )
-    pct_oracle = (
-        (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else float("nan")
-    )
-    return EvalResult(eval_reward, eval_reward_std, oracle_reward, pct_oracle)
+class OracleEvaluator:
+    def __init__(
+        self,
+        make_env: Callable[[], TrialEndWrapper],
+        env_name: str,
+        num_episodes: int,
+        max_episode_steps: int,
+        device: torch.device,
+        seed: int,
+    ):
+        self._make_env = make_env
+        self._env_name = env_name
+        self._num_episodes = num_episodes
+        self._max_episode_steps = max_episode_steps
+        self._device = device
+        self._rng = np.random.default_rng(seed=seed)
+
+    def evaluate(self, model: ActorCriticNet) -> EvalResult:
+        eval_seed = int(self._rng.integers(0, 2**31))
+        eval_rewards, _ = evaluate_actorcritic(
+            model,
+            self._make_env,
+            self._num_episodes,
+            self._max_episode_steps,
+            eval_seed,
+            self._device,
+        )
+        eval_reward = float(np.mean(eval_rewards))
+        eval_reward_std = float(np.std(eval_rewards))
+        oracle_reward = get_oracle_reward(
+            self._env_name,
+            n_episodes=self._num_episodes,
+            max_steps=self._max_episode_steps,
+            seed=eval_seed,
+            env_factory=self._make_env,
+        )
+        pct_oracle = (
+            (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else float("nan")
+        )
+        return EvalResult(eval_reward, eval_reward_std, oracle_reward, pct_oracle)

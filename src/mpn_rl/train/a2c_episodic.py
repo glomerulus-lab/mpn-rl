@@ -19,8 +19,8 @@ from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
     A2CLosses,
     A2CTrainMetricRow,
+    OracleEvaluator,
     compute_losses,
-    evaluate_a2c_with_oracle,
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_monte_carlo_returns
@@ -73,12 +73,19 @@ def train_a2c_episodic(
     )
 
     env = make_neurogym_a2c_env(args.env_name, env_kwargs, seed=args.seed)
+    evaluator = OracleEvaluator(
+        make_env,
+        args.env_name,
+        algorithm.num_eval_episodes,
+        algorithm.max_episode_steps,
+        device,
+        seed=42,
+    )
     ep_rewards: list[float] = []
     eval_rewards_history: list[float] = []
     total_frames = 0
     last_eval_episode = 0
     best_rolling_avg = -float("inf")
-    _eval_rng = np.random.default_rng(seed=42)
 
     use_ep_limit = algorithm.num_episodes > 0
     pbar_total = algorithm.num_episodes if use_ep_limit else algorithm.total_frames
@@ -183,17 +190,7 @@ def train_a2c_episodic(
 
         if episode - last_eval_episode >= algorithm.eval_every_n_episodes:
             last_eval_episode = episode
-            eval_seed = int(_eval_rng.integers(0, 2**31))
-
-            eval_result = evaluate_a2c_with_oracle(
-                model,
-                make_env,
-                args.env_name,
-                algorithm.num_eval_episodes,
-                algorithm.max_episode_steps,
-                eval_seed,
-                device,
-            )
+            eval_result = evaluator.evaluate(model)
 
             avg_ep_reward = float(np.mean(ep_rewards[-100:])) if ep_rewards else 0.0
 
