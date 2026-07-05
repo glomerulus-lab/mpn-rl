@@ -13,7 +13,11 @@ from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.nn.recurrent_core import detach_recurrent_state, reset_recurrent_state
+from mpn_rl.nn.recurrent_core import (
+    RecurrentState,
+    detach_recurrent_state,
+    reset_recurrent_state,
+)
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
@@ -66,203 +70,236 @@ class RolloutBuffer:
         )
 
 
-def train_a2c_vectorized(
-    args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
-) -> None:
+class A2CVectorizedTrainer:
     """Train on NeuroGym envs with vectorized, fixed-horizon A2C + GAE.
 
     Steps num_envs parallel envs, collecting num_steps-long rollouts that straddle
     episode boundaries (per-env hidden state reset via done-masking), and does one
     A2C update per rollout. Supports rnn, lstm, mpn, mpn-frozen.
     """
-    algorithm = args.algorithm
-    assert isinstance(algorithm, A2CVectorizedConfig)
-    seed_rngs(args.seed)
-    torch.set_num_threads(1)
-    device = get_device(args.device)
 
-    def make_env(seed: int | None = None) -> TrialEndWrapper:
-        return make_neurogym_a2c_env(args.env_name, env_kwargs, seed=seed)
+    def __init__(
+        self,
+        args: TrainConfig,
+        exp_manager: ExperimentManager,
+        env_kwargs: dict[str, Any],
+    ) -> None:
+        self.args = args
+        self.exp_manager = exp_manager
+        self.env_kwargs = env_kwargs
+        assert isinstance(args.algorithm, A2CVectorizedConfig)
+        self.algorithm = args.algorithm
+        seed_rngs(args.seed)
+        torch.set_num_threads(1)
+        self.device = get_device(args.device)
 
-    def make_train_env(seed: int) -> Callable[[], gymnasium.Env[Any, Any]]:
-        def thunk() -> gymnasium.Env[Any, Any]:
-            return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
-                make_env(seed)
-            )
+        def make_env(seed: int | None = None) -> TrialEndWrapper:
+            return make_neurogym_a2c_env(args.env_name, env_kwargs, seed=seed)
 
-        return thunk
-
-    envs = gymnasium.vector.SyncVectorEnv(
-        [make_train_env(args.seed + i) for i in range(algorithm.num_envs)]
-    )
-    assert envs.single_observation_space.shape is not None
-    assert isinstance(envs.single_action_space, gymnasium.spaces.Discrete)
-    input_dim = envs.single_observation_space.shape[0]
-    action_dim = int(envs.single_action_space.n)
-
-    n_envs = algorithm.num_envs
-    n_steps = algorithm.num_steps
-    batch = n_envs * n_steps
-    num_iterations = algorithm.total_frames // batch
-
-    exp_manager.log_training_start("Training with vectorized A2C + GAE on NeuroGym")
-
-    model = ActorCriticNet(
-        input_dim=input_dim,
-        output_dim=action_dim,
-        hidden_dim=args.hidden_dim,
-        num_layers=args.num_layers,
-        random_proj_dim=args.random_proj_dim,
-        input_noise_scale=args.input_noise_scale,
-        **args.model.model_dump(),
-    ).to(device)
-
-    optimizer = torch.optim.Adam(
-        filter(lambda p: p.requires_grad, model.parameters()),
-        lr=args.learning_rate,
-        weight_decay=args.weight_decay,
-    )
-
-    evaluator = OracleEvaluator(
-        make_env,
-        args.env_name,
-        algorithm.num_eval_episodes,
-        algorithm.eval_max_episode_steps,
-        device,
-        seed=42,
-    )
-    ep_rewards: deque[float] = deque(maxlen=100)
-    eval_rewards_history: list[float] = []
-    best_rolling_avg = -float("inf")
-    episode = 0
-    last_length = 0
-
-    obs, _ = envs.reset()
-    obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
-    state = None
-
-    pbar = tqdm.tqdm(total=num_iterations, unit="it", disable=not sys.stderr.isatty())
-
-    for iteration in range(1, num_iterations + 1):
-        buffer = RolloutBuffer()
-
-        for _ in range(n_steps):
-            dist, value, state = model(obs, state)
-            cat = torch.distributions.Categorical(probs=dist)
-            action = cat.sample()
-
-            obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
-            obs = torch.as_tensor(obs, dtype=torch.float32, device=device)
-            # NeuroGym only terminates; truncation (e.g. Atari time limits) would need
-            # final_observation bootstrapping, not terminated-only masking -- trip here.
-            assert not np.any(truncated)
-            done = torch.as_tensor(terminated, dtype=torch.float32, device=device)
-
-            buffer.append(
-                log_prob=cat.log_prob(action),
-                value=value.squeeze(-1),
-                reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
-                done=done,
-                entropy=cat.entropy(),
-            )
-
-            for fin in info.get("final_info", []):
-                if fin is not None and "episode" in fin:
-                    ep_rewards.append(float(fin["episode"]["r"]))
-                    episode += 1
-                    # Last completed episode's length, mirroring the episodic loop's
-                    # `length` field (rather than a rolling mean over the window).
-                    last_length = int(fin["episode"]["l"])
-
-            state = reset_recurrent_state(state, done)
-
-        with torch.no_grad():
-            _, next_value, _ = model(obs, state)
-
-        rollout = buffer.stack()
-        advantages, targets = compute_gae(
-            rollout.rewards,
-            rollout.values.detach(),
-            rollout.dones,
-            next_value.squeeze(-1),
-            algorithm.gamma,
-            algorithm.gae_lambda,
-        )
-        if algorithm.normalize_advantages:
-            advantages = normalize_advantages(advantages)
-
-        losses = compute_losses(
-            log_probs=rollout.log_probs,
-            advantages=advantages,
-            values=rollout.values,
-            value_targets=targets,
-            entropy=rollout.entropies.mean(),
-            value_coef=algorithm.value_coef,
-            entropy_coef=algorithm.entropy_coef,
-        )
-
-        optimizer.zero_grad()
-        losses.total.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
-        optimizer.step()
-
-        state = detach_recurrent_state(state)
-        pbar.update(1)
-
-        if iteration % algorithm.eval_every_n_iters == 0 or iteration == num_iterations:
-            frame = iteration * batch
-            result = evaluator.evaluate(model)
-            avg_ep_reward = float(np.mean(ep_rewards)) if ep_rewards else 0.0
-
-            exp_manager.append_metrics(
-                A2CTrainMetricRow(
-                    frame=frame,
-                    episode=episode,
-                    loss=losses.actor.item(),
-                    critic_loss=losses.critic.item(),
-                    ep_reward=avg_ep_reward,
-                    length=last_length,
-                ),
-                A2CEvalMetricRow(
-                    reward=result.reward,
-                    reward_std=result.reward_std,
-                    oracle_reward=result.oracle_reward,
-                    pct_oracle=(
-                        None if math.isnan(result.pct_oracle) else result.pct_oracle
-                    ),
-                ),
-            )
-            tqdm.tqdm.write(
-                f"Frames {frame:8d} | it {iteration:5d} | "
-                f"Eval: {result.reward:7.2f} ± {result.reward_std:5.2f} | "
-                f"Oracle: {result.pct_oracle:5.1f}% ({result.oracle_reward:.1f}) | "
-                f"Loss: {losses.actor.item():.4f}"
-            )
-
-            eval_rewards_history.append(result.reward)
-            rolling_avg = float(
-                np.mean(eval_rewards_history[-algorithm.best_model_eval_window :])
-            )
-            if rolling_avg > best_rolling_avg:
-                best_rolling_avg = rolling_avg
-                exp_manager.save_model(
-                    model,
-                    optimizer=optimizer,
-                    checkpoint_name="best_model.pt",
-                    metadata={"iteration": iteration, "eval_reward": rolling_avg},
+        def make_train_env(seed: int) -> Callable[[], gymnasium.Env[Any, Any]]:
+            def thunk() -> gymnasium.Env[Any, Any]:
+                return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
+                    make_env(seed)
                 )
 
-    envs.close()
-    pbar.close()
+            return thunk
 
-    exp_manager.save_model(
-        model,
-        optimizer=optimizer,
-        checkpoint_name="final_model.pt",
-        metadata={"frames": num_iterations * batch, "final": True},
-    )
+        self.envs = gymnasium.vector.SyncVectorEnv(
+            [make_train_env(args.seed + i) for i in range(self.algorithm.num_envs)]
+        )
+        assert self.envs.single_observation_space.shape is not None
+        assert isinstance(self.envs.single_action_space, gymnasium.spaces.Discrete)
+        input_dim = self.envs.single_observation_space.shape[0]
+        action_dim = int(self.envs.single_action_space.n)
 
-    exp_manager.log_training_completion(
-        f"Best rolling avg reward (last {algorithm.best_model_eval_window}): "
-        f"{best_rolling_avg:.3f}"
-    )
+        self.n_steps = self.algorithm.num_steps
+        self.batch = self.algorithm.num_envs * self.n_steps
+        self.num_iterations = self.algorithm.total_frames // self.batch
+
+        self.model = ActorCriticNet(
+            input_dim=input_dim,
+            output_dim=action_dim,
+            hidden_dim=args.hidden_dim,
+            num_layers=args.num_layers,
+            random_proj_dim=args.random_proj_dim,
+            input_noise_scale=args.input_noise_scale,
+            **args.model.model_dump(),
+        ).to(self.device)
+
+        self.optimizer = torch.optim.Adam(
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            lr=args.learning_rate,
+            weight_decay=args.weight_decay,
+        )
+
+        self.evaluator = OracleEvaluator(
+            make_env,
+            args.env_name,
+            self.algorithm.num_eval_episodes,
+            self.algorithm.eval_max_episode_steps,
+            self.device,
+            seed=42,
+        )
+
+        self.ep_rewards: deque[float] = deque(maxlen=100)
+        self.eval_rewards_history: list[float] = []
+        self.best_rolling_avg = -float("inf")
+        self.episode = 0
+        self.last_length = 0
+
+        obs, _ = self.envs.reset()
+        self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
+        self.state: RecurrentState = None
+
+    def train(self) -> None:
+        self.exp_manager.log_training_start(
+            "Training with vectorized A2C + GAE on NeuroGym"
+        )
+
+        pbar = tqdm.tqdm(
+            total=self.num_iterations, unit="it", disable=not sys.stderr.isatty()
+        )
+
+        for iteration in range(1, self.num_iterations + 1):
+            buffer = RolloutBuffer()
+
+            for _ in range(self.n_steps):
+                dist, value, self.state = self.model(self.obs, self.state)
+                cat = torch.distributions.Categorical(probs=dist)
+                action = cat.sample()
+
+                obs, reward, terminated, truncated, info = self.envs.step(
+                    action.cpu().numpy()
+                )
+                self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
+                # NeuroGym only terminates; truncation (e.g. Atari time limits) would need
+                # final_observation bootstrapping, not terminated-only masking -- trip here.
+                assert not np.any(truncated)
+                done = torch.as_tensor(
+                    terminated, dtype=torch.float32, device=self.device
+                )
+
+                buffer.append(
+                    log_prob=cat.log_prob(action),
+                    value=value.squeeze(-1),
+                    reward=torch.as_tensor(
+                        reward, dtype=torch.float32, device=self.device
+                    ),
+                    done=done,
+                    entropy=cat.entropy(),
+                )
+
+                for fin in info.get("final_info", []):
+                    if fin is not None and "episode" in fin:
+                        self.ep_rewards.append(float(fin["episode"]["r"]))
+                        self.episode += 1
+                        # Last completed episode's length, mirroring the episodic loop's
+                        # `length` field (rather than a rolling mean over the window).
+                        self.last_length = int(fin["episode"]["l"])
+
+                self.state = reset_recurrent_state(self.state, done)
+
+            with torch.no_grad():
+                _, next_value, _ = self.model(self.obs, self.state)
+
+            rollout = buffer.stack()
+            advantages, targets = compute_gae(
+                rollout.rewards,
+                rollout.values.detach(),
+                rollout.dones,
+                next_value.squeeze(-1),
+                self.algorithm.gamma,
+                self.algorithm.gae_lambda,
+            )
+            if self.algorithm.normalize_advantages:
+                advantages = normalize_advantages(advantages)
+
+            losses = compute_losses(
+                log_probs=rollout.log_probs,
+                advantages=advantages,
+                values=rollout.values,
+                value_targets=targets,
+                entropy=rollout.entropies.mean(),
+                value_coef=self.algorithm.value_coef,
+                entropy_coef=self.algorithm.entropy_coef,
+            )
+
+            self.optimizer.zero_grad()
+            losses.total.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
+            self.optimizer.step()
+
+            self.state = detach_recurrent_state(self.state)
+            pbar.update(1)
+
+            if (
+                iteration % self.algorithm.eval_every_n_iters == 0
+                or iteration == self.num_iterations
+            ):
+                frame = iteration * self.batch
+                result = self.evaluator.evaluate(self.model)
+                avg_ep_reward = (
+                    float(np.mean(self.ep_rewards)) if self.ep_rewards else 0.0
+                )
+
+                self.exp_manager.append_metrics(
+                    A2CTrainMetricRow(
+                        frame=frame,
+                        episode=self.episode,
+                        loss=losses.actor.item(),
+                        critic_loss=losses.critic.item(),
+                        ep_reward=avg_ep_reward,
+                        length=self.last_length,
+                    ),
+                    A2CEvalMetricRow(
+                        reward=result.reward,
+                        reward_std=result.reward_std,
+                        oracle_reward=result.oracle_reward,
+                        pct_oracle=(
+                            None if math.isnan(result.pct_oracle) else result.pct_oracle
+                        ),
+                    ),
+                )
+                tqdm.tqdm.write(
+                    f"Frames {frame:8d} | it {iteration:5d} | "
+                    f"Eval: {result.reward:7.2f} ± {result.reward_std:5.2f} | "
+                    f"Oracle: {result.pct_oracle:5.1f}% ({result.oracle_reward:.1f}) | "
+                    f"Loss: {losses.actor.item():.4f}"
+                )
+
+                self.eval_rewards_history.append(result.reward)
+                rolling_avg = float(
+                    np.mean(
+                        self.eval_rewards_history[
+                            -self.algorithm.best_model_eval_window :
+                        ]
+                    )
+                )
+                if rolling_avg > self.best_rolling_avg:
+                    self.best_rolling_avg = rolling_avg
+                    self.exp_manager.save_model(
+                        self.model,
+                        optimizer=self.optimizer,
+                        checkpoint_name="best_model.pt",
+                        metadata={"iteration": iteration, "eval_reward": rolling_avg},
+                    )
+
+        self.envs.close()
+        pbar.close()
+
+        self.exp_manager.save_model(
+            self.model,
+            optimizer=self.optimizer,
+            checkpoint_name="final_model.pt",
+            metadata={"frames": self.num_iterations * self.batch, "final": True},
+        )
+        self.exp_manager.log_training_completion(
+            f"Best rolling avg reward (last {self.algorithm.best_model_eval_window}): "
+            f"{self.best_rolling_avg:.3f}"
+        )
+
+
+def train_a2c_vectorized(
+    args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
+) -> None:
+    A2CVectorizedTrainer(args, exp_manager, env_kwargs).train()
