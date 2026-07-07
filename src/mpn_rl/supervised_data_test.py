@@ -50,13 +50,15 @@ def test_sampler_returns_expected_shapes() -> None:
 
 
 def test_sampler_reproducible_from_seed() -> None:
-    a = MaskedSequenceSampler(
+    a_inputs, a_targets, a_mask = MaskedSequenceSampler(
         "GoNogo-v0", {}, batch_size=4, seq_len=50, seed=0
     ).sample()
-    b = MaskedSequenceSampler(
+    b_inputs, b_targets, b_mask = MaskedSequenceSampler(
         "GoNogo-v0", {}, batch_size=4, seq_len=50, seed=0
     ).sample()
-    assert all(np.array_equal(x, y) for x, y in zip(a, b))
+    assert np.array_equal(a_inputs, b_inputs)
+    assert np.array_equal(a_targets, b_targets)
+    assert np.array_equal(a_mask, b_mask)
 
 
 def test_sampler_seed_changes_sequences() -> None:
@@ -67,3 +69,15 @@ def test_sampler_seed_changes_sequences() -> None:
         "GoNogo-v0", {}, batch_size=4, seq_len=50, seed=1
     ).sample()
     assert not np.array_equal(a, b)
+
+
+def test_sampler_consecutive_seeds_do_not_share_env_streams() -> None:
+    a, _, _ = MaskedSequenceSampler(
+        "GoNogo-v0", {}, batch_size=4, seq_len=50, seed=0
+    ).sample()
+    b, _, _ = MaskedSequenceSampler(
+        "GoNogo-v0", {}, batch_size=4, seq_len=50, seed=1
+    ).sample()
+    assert not any(
+        np.array_equal(a[i], b[j]) for i in range(len(a)) for j in range(len(b))
+    )

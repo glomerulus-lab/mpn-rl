@@ -18,7 +18,7 @@ from mpn_rl.nn.recurrent_core import (
     detach_recurrent_state,
     reset_recurrent_state,
 )
-from mpn_rl.seeding import seed_rngs
+from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
     A2CEvalMetricRow,
     A2CLosses,
@@ -106,7 +106,7 @@ class A2CVectorizedTrainer:
             return thunk
 
         self.envs = gymnasium.vector.SyncVectorEnv(
-            [make_train_env(args.seed + i) for i in range(self.algorithm.num_envs)]
+            [make_train_env(s) for s in spawn_seeds(args.seed, self.algorithm.num_envs)]
         )
         assert self.envs.single_observation_space.shape is not None
         assert isinstance(self.envs.single_action_space, gymnasium.spaces.Discrete)

@@ -4,6 +4,7 @@ import numpy as np
 import numpy.typing as npt
 
 from mpn_rl.envs import make_neurogym_env
+from mpn_rl.seeding import spawn_seeds
 
 # Steps to score, keyed on NeuroGym's own period schedule rather than a gt/input proxy.
 # The default scored window is the "decision" period; the match-with- distractors task
@@ -50,8 +51,8 @@ class MaskedSequenceSampler:
         seed: int,
     ):
         self._envs = [
-            make_neurogym_env(env_name, seed=seed + i, **env_kwargs)
-            for i in range(batch_size)
+            make_neurogym_env(env_name, seed=s, **env_kwargs)
+            for s in spawn_seeds(seed, batch_size)
         ]
         self._seq_len = seq_len
         self._response_periods = RESPONSE_PERIODS[env_name]
