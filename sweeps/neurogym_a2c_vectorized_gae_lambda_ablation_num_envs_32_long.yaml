@@ -1,0 +1,42 @@
+env_name:
+  - ContextDecisionMaking-v0
+  - DelayComparison-v0
+  - DelayMatchSample-v0
+  - DelayMatchSampleDistractor1D-v0
+  - DelayPairedAssociation-v0
+  - GoNogo-v0
+  - IntervalDiscrimination-v0
+  - MultiSensoryIntegration-v0
+  - PerceptualDecisionMaking-v0
+  - PerceptualDecisionMakingDelayResponse-v0
+  - ProbabilisticReasoning-v0
+
+model:
+  - model_type: lstm
+
+  - model_type: rnn
+
+  - model_type: mpn
+    mpn_bias: false
+    eta_init: null
+    lambda_max: 0.99
+    m_detach: none
+
+hidden_dim: 100
+num_layers: 1
+learning_rate: 0.001
+random_proj_dim: 10
+input_noise_scale: 0.1
+grad_clip: 10
+seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+device: gpu
+
+algorithm:
+  algorithm: a2c-vectorized
+  num_envs: 32
+  num_steps: 100
+  total_frames: 5000000
+  gae_lambda: [0.0, 0.5, 0.95, 1.0]
+  eval_every_n_iters: 10
+  num_eval_episodes: 40
+  best_model_eval_window: 15
