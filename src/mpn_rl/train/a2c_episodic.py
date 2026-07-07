@@ -1,4 +1,3 @@
-import math
 import random
 import sys
 from typing import Any
@@ -16,7 +15,6 @@ from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
-    A2CEvalMetricRow,
     A2CLosses,
     A2CTrainMetricRow,
     OracleEvaluator,
@@ -190,7 +188,7 @@ def train_a2c_episodic(
 
         if episode - last_eval_episode >= algorithm.eval_every_n_episodes:
             last_eval_episode = episode
-            eval_result = evaluator.evaluate(model)
+            eval_row = evaluator.evaluate(model)
 
             avg_ep_reward = float(np.mean(ep_rewards[-100:])) if ep_rewards else 0.0
 
@@ -206,26 +204,16 @@ def train_a2c_episodic(
                     ep_reward=avg_ep_reward,
                     length=step + 1,
                 ),
-                A2CEvalMetricRow(
-                    reward=eval_result.reward,
-                    reward_std=eval_result.reward_std,
-                    oracle_reward=eval_result.oracle_reward,
-                    pct_oracle=(
-                        None
-                        if math.isnan(eval_result.pct_oracle)
-                        else eval_result.pct_oracle
-                    ),
-                ),
+                eval_row,
             )
 
             tqdm.tqdm.write(
                 f"Frames {total_frames:7d} | ep {episode:6d} | "
-                f"Eval: {eval_result.reward:7.2f} ± {eval_result.reward_std:5.2f} | "
-                f"Oracle: {eval_result.pct_oracle:5.1f}% ({eval_result.oracle_reward:.1f}) | "
+                f"Eval: {eval_row.reward:7.2f} ± {eval_row.reward_std:5.2f} | "
                 f"Loss: {last_actor_loss:.4f}"
             )
 
-            eval_rewards_history.append(eval_result.reward)
+            eval_rewards_history.append(eval_row.reward)
             rolling_avg = float(
                 np.mean(eval_rewards_history[-algorithm.best_model_eval_window :])
             )

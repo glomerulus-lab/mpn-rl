@@ -1,4 +1,3 @@
-import math
 import sys
 from collections import deque
 from typing import Any, Callable, NamedTuple
@@ -20,7 +19,6 @@ from mpn_rl.nn.recurrent_core import (
 )
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
-    A2CEvalMetricRow,
     A2CLosses,
     A2CTrainMetricRow,
     OracleEvaluator,
@@ -171,7 +169,7 @@ class A2CVectorizedTrainer:
                 or iteration == self.num_iterations
             ):
                 frame = iteration * self.batch
-                result = self.evaluator.evaluate(self.model)
+                eval_row = self.evaluator.evaluate(self.model)
                 avg_ep_reward = (
                     float(np.mean(self.ep_rewards)) if self.ep_rewards else 0.0
                 )
@@ -185,23 +183,15 @@ class A2CVectorizedTrainer:
                         ep_reward=avg_ep_reward,
                         length=self.last_length,
                     ),
-                    A2CEvalMetricRow(
-                        reward=result.reward,
-                        reward_std=result.reward_std,
-                        oracle_reward=result.oracle_reward,
-                        pct_oracle=(
-                            None if math.isnan(result.pct_oracle) else result.pct_oracle
-                        ),
-                    ),
+                    eval_row,
                 )
                 tqdm.tqdm.write(
                     f"Frames {frame:8d} | it {iteration:5d} | "
-                    f"Eval: {result.reward:7.2f} ± {result.reward_std:5.2f} | "
-                    f"Oracle: {result.pct_oracle:5.1f}% ({result.oracle_reward:.1f}) | "
+                    f"Eval: {eval_row.reward:7.2f} ± {eval_row.reward_std:5.2f} | "
                     f"Loss: {losses.actor.item():.4f}"
                 )
 
-                self.eval_rewards_history.append(result.reward)
+                self.eval_rewards_history.append(eval_row.reward)
                 rolling_avg = float(
                     np.mean(
                         self.eval_rewards_history[

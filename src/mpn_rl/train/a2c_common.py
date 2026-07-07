@@ -27,13 +27,6 @@ class A2CEvalMetricRow(EvalMetricRow):
     pct_oracle: float | None
 
 
-class EvalResult(NamedTuple):
-    reward: float
-    reward_std: float
-    oracle_reward: float
-    pct_oracle: float
-
-
 class A2CLosses(NamedTuple):
     actor: torch.Tensor
     critic: torch.Tensor
@@ -79,7 +72,7 @@ class OracleEvaluator:
         self._device = device
         self._rng = np.random.default_rng(seed=seed)
 
-    def evaluate(self, model: ActorCriticNet) -> EvalResult:
+    def evaluate(self, model: ActorCriticNet) -> A2CEvalMetricRow:
         eval_seed = int(self._rng.integers(0, 2**31))
         eval_rewards, _ = evaluate_actorcritic(
             model,
@@ -99,6 +92,11 @@ class OracleEvaluator:
             env_factory=self._make_env,
         )
         pct_oracle = (
-            (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else float("nan")
+            (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else None
         )
-        return EvalResult(eval_reward, eval_reward_std, oracle_reward, pct_oracle)
+        return A2CEvalMetricRow(
+            reward=eval_reward,
+            reward_std=eval_reward_std,
+            oracle_reward=oracle_reward,
+            pct_oracle=pct_oracle,
+        )
