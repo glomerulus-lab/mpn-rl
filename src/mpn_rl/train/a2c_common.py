@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 
 from mpn_rl.envs import TrialEndWrapper
-from mpn_rl.evaluation import evaluate_actorcritic
+from mpn_rl.evaluation import evaluate_actorcritic, evaluate_actorcritic_atari
 from mpn_rl.experiment import EvalMetricRow, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.oracle_agents import get_oracle_reward
@@ -25,6 +25,11 @@ class A2CEvalMetricRow(EvalMetricRow):
     reward_std: float
     oracle_reward: float
     pct_oracle: float | None
+
+
+class AtariEvalMetricRow(EvalMetricRow):
+    reward: float
+    reward_std: float
 
 
 class A2CLosses(NamedTuple):
@@ -99,4 +104,35 @@ class NeurogymEvaluator:
             reward_std=eval_reward_std,
             oracle_reward=oracle_reward,
             pct_oracle=pct_oracle,
+        )
+
+
+class AtariEvaluator:
+    def __init__(
+        self,
+        env_name: str,
+        num_episodes: int,
+        max_episode_steps: int,
+        device: torch.device,
+        seed: int,
+    ):
+        self._env_name = env_name
+        self._num_episodes = num_episodes
+        self._max_episode_steps = max_episode_steps
+        self._device = device
+        self._rng = np.random.default_rng(seed=seed)
+
+    def evaluate(self, model: ActorCriticNet) -> AtariEvalMetricRow:
+        eval_seed = int(self._rng.integers(0, 2**31))
+        rewards, _ = evaluate_actorcritic_atari(
+            model,
+            self._env_name,
+            self._num_episodes,
+            self._max_episode_steps,
+            self._device,
+            eval_seed,
+        )
+        return AtariEvalMetricRow(
+            reward=float(np.mean(rewards)),
+            reward_std=float(np.std(rewards)),
         )

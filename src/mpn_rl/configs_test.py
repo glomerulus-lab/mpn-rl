@@ -141,3 +141,37 @@ def test_other_errors_fall_back_to_pydantic_wording() -> None:
     assert error["msg"] == dedent("""\
         Invalid configuration:
           - learning_rate: Input should be greater than 0.""")
+
+
+def test_atari_env_accepts_vectorized_pixel_config() -> None:
+    TrainConfig(env_name="ALE/Pong-v5", algorithm=A2CVectorizedConfig())
+
+
+def test_atari_env_rejects_non_vectorized_algorithm() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(env_name="ALE/Pong-v5")
+
+
+def test_atari_env_rejects_random_proj_dim() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(
+            env_name="ALE/Pong-v5", algorithm=A2CVectorizedConfig(), random_proj_dim=10
+        )
+
+
+def test_atari_env_rejects_input_noise() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(
+            env_name="ALE/Pong-v5",
+            algorithm=A2CVectorizedConfig(),
+            input_noise_scale=0.1,
+        )
+
+
+def test_atari_env_rejects_env_config() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(
+            env_name="ALE/Pong-v5",
+            algorithm=A2CVectorizedConfig(),
+            env_config="kwargs.json",
+        )

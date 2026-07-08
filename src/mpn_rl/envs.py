@@ -5,6 +5,13 @@ from typing import Any
 
 import gymnasium
 import neurogym
+import numpy as np
+from gymnasium.wrappers import (  # type: ignore[attr-defined]
+    AtariPreprocessing,
+    FrameStack,
+    RecordEpisodeStatistics,
+    TransformReward,
+)
 
 import mpn_rl.temporal_order_env  # noqa: F401 — registers TemporalOrder-v0 / TemporalOrder10-v0 / TemporalOrder20-v0
 from mpn_rl.models.actor_critic import ActorCriticNet
@@ -57,15 +64,87 @@ def make_neurogym_a2c_env(
     return TrialEndWrapper(env)
 
 
+class FireResetEnv(gymnasium.Wrapper):
+    """Press FIRE on reset for games frozen until fired (vendored from cleanrl/SB3, MIT)."""
+
+    def __init__(self, env):
+        super().__init__(env)
+        assert env.unwrapped.get_action_meanings()[1] == "FIRE"
+        assert len(env.unwrapped.get_action_meanings()) >= 3
+
+    def reset(self, **kwargs):
+        self.env.reset(**kwargs)
+        _, _, terminated, truncated, _ = self.env.step(1)
+        if terminated or truncated:
+            self.env.reset(**kwargs)
+        obs, _, terminated, truncated, _ = self.env.step(2)
+        if terminated or truncated:
+            self.env.reset(**kwargs)
+        return obs, {}
+
+
+def make_atari_env(
+    env_name: str, seed: int | None = None, *, training: bool
+) -> gymnasium.Env[Any, Any]:
+    """Build an ALE env with DeepMind preprocessing -> (1, 84, 84) uint8 observations.
+
+    The wrapper stack and its hyperparameters (84x84 grayscale, frame-skip 4,
+    30 no-op starts, reward-sign clipping, frame stacking) follow the canonical
+    DQN recipe from Mnih et al. 2015 (Nature) with the evaluation-protocol fixes
+    from Machado et al. 2018 (JAIR, section 3.1). Wrapper choice/order mirrors
+    CleanRL's and SB3's atari_wrappers.
+
+    training=True adds the two train-only wrappers: RecordEpisodeStatistics innermost
+    (so the logged episode reward is the true unclipped score, not a clipped per-step
+    sum) and reward sign-clipping. Eval omits both to report true game scores.
+    """
+
+    # frameskip=1: AtariPreprocessing does its own frame-skip; v5's built-in would double it.
+    env: gymnasium.Env[Any, Any] = gymnasium.make(env_name, frameskip=1)
+    if training:
+        env = RecordEpisodeStatistics(env)
+    # terminal_on_life_loss=False (Machado et al. 2018, section 3.1: terminate only on game
+    # over, not on life loss). It also has to be False mechanically -- SyncVectorEnv
+    # auto-resets an env on termination, and AtariPreprocessing.reset() starts a fresh game,
+    # so terminating on each life loss would discard the game's remaining lives.
+    # scale_obs=False: keep uint8; GrayscaleImageEncoder divides by 255 itself.
+    env = AtariPreprocessing(
+        env,
+        noop_max=30,
+        frame_skip=4,
+        screen_size=84,
+        terminal_on_life_loss=False,
+        grayscale_obs=True,
+        scale_obs=False,
+    )
+    if "FIRE" in env.unwrapped.get_action_meanings():  # type: ignore[attr-defined]
+        env = FireResetEnv(env)
+    if training:
+        # Sign-clip rewards (training only): keeps gradients scale-stable across games.
+        env = TransformReward(env, lambda r: float(np.sign(r)))
+    # FrameStack(1) adds the (1, 84, 84) channel axis; to stack, bump n and the encoder's in_channels.
+    env = FrameStack(env, 1)
+    if seed is not None:
+        env.reset(seed=seed)
+    return env
+
+
+def is_atari(env_name: str) -> bool:
+    return env_name.startswith("ALE/")
+
+
 def create_env_from_config(config, device="cpu", max_episode_steps=500):
     """Rebuild the environment used during training from a saved config dict."""
-    return make_neurogym_a2c_env(config["env_name"], config.get("env_kwargs", {}))
+    env_name = config["env_name"]
+    if is_atari(env_name):
+        return make_atari_env(env_name, training=False)
+    return make_neurogym_a2c_env(env_name, config.get("env_kwargs", {}))
 
 
 def load_model_from_config(config, device):
     """Reconstruct the trained model (ActorCriticNet or SupervisedNet) from config."""
     env = create_env_from_config(config, device)
-    input_dim = env.observation_space.shape[0]
+    obs_shape = env.observation_space.shape  # (dim,) neurogym; (1, 84, 84) atari
     output_dim = env.action_space.n
     env.close()
     algorithm = config.get("algorithm", "a2c-episodic")
@@ -86,7 +165,7 @@ def load_model_from_config(config, device):
         input_noise_scale=config.get("input_noise_scale", 0.0),
     )
     if algorithm == "supervised":
-        model = SupervisedNet(input_dim=input_dim, **model_kwargs).to(device)
+        model = SupervisedNet(input_dim=obs_shape[0], **model_kwargs).to(device)
     else:
-        model = ActorCriticNet(obs_shape=(input_dim,), **model_kwargs).to(device)
+        model = ActorCriticNet(obs_shape=obs_shape, **model_kwargs).to(device)
     return model

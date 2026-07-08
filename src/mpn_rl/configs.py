@@ -315,6 +315,28 @@ class TrainConfig(BaseModel, extra="forbid"):
                 "invalid_config", "{summary}", {"summary": summary}
             ) from None
 
+    @model_validator(mode="after")
+    def _validate_atari(self) -> "TrainConfig":
+        if not self.env_name.startswith("ALE/"):
+            return self
+        if not isinstance(self.algorithm, A2CVectorizedConfig):
+            raise ValueError("ALE/ (Atari) envs require the a2c-vectorized algorithm.")
+        if self.random_proj_dim is not None:
+            raise ValueError(
+                "random_proj_dim is unsupported for image (ALE/) envs; the conv "
+                "encoder replaces the random projection."
+            )
+        if self.input_noise_scale != 0.0:
+            raise ValueError(
+                "input_noise_scale is undefined for image (ALE/) envs; set it to 0."
+            )
+        if self.env_config is not None:
+            raise ValueError(
+                "env_config is unsupported for image (ALE/) envs; make_atari_env uses "
+                "a fixed DeepMind preprocessing pipeline and ignores neurogym kwargs."
+            )
+        return self
+
 
 @dataclass
 class TrainCommand:

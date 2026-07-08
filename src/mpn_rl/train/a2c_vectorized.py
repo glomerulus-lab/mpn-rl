@@ -9,7 +9,7 @@ import tqdm
 
 from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
 from mpn_rl.device import get_device
-from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
+from mpn_rl.envs import TrialEndWrapper, is_atari, make_atari_env, make_neurogym_a2c_env
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import (
@@ -21,6 +21,7 @@ from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
     A2CLosses,
     A2CTrainMetricRow,
+    AtariEvaluator,
     NeurogymEvaluator,
     compute_losses,
     normalize_advantages,
@@ -97,6 +98,9 @@ class A2CVectorizedTrainer:
 
         def make_train_env(seed: int) -> Callable[[], gymnasium.Env[Any, Any]]:
             def thunk() -> gymnasium.Env[Any, Any]:
+                if is_atari(args.env_name):
+                    # RecordEpisodeStatistics is placed innermost inside make_atari_env.
+                    return make_atari_env(args.env_name, seed=seed, training=True)
                 return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
                     make_env(seed)
                 )
@@ -131,14 +135,24 @@ class A2CVectorizedTrainer:
             weight_decay=args.weight_decay,
         )
 
-        self.evaluator = NeurogymEvaluator(
-            make_env,
-            args.env_name,
-            self.algorithm.num_eval_episodes,
-            self.algorithm.eval_max_episode_steps,
-            self.device,
-            seed=42,
-        )
+        self.evaluator: NeurogymEvaluator | AtariEvaluator
+        if is_atari(args.env_name):
+            self.evaluator = AtariEvaluator(
+                args.env_name,
+                self.algorithm.num_eval_episodes,
+                self.algorithm.eval_max_episode_steps,
+                self.device,
+                seed=42,
+            )
+        else:
+            self.evaluator = NeurogymEvaluator(
+                make_env,
+                args.env_name,
+                self.algorithm.num_eval_episodes,
+                self.algorithm.eval_max_episode_steps,
+                self.device,
+                seed=42,
+            )
 
         self.ep_rewards: deque[float] = deque(maxlen=100)
         self.eval_rewards_history: list[float] = []
@@ -233,10 +247,12 @@ class A2CVectorizedTrainer:
                 action.cpu().numpy()
             )
             self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
-            # NeuroGym only terminates; truncation (e.g. Atari time limits) would need
-            # final_observation bootstrapping, not terminated-only masking -- trip here.
-            assert not np.any(truncated)
-            done = torch.as_tensor(terminated, dtype=torch.float32, device=self.device)
+            # done drives the per-env state reset, and SyncVectorEnv autoresets on
+            # either flag, so both MUST be included. It also feeds GAE, where lumping
+            # truncation in is the cleanrl-parity approximation (no value bootstrap on
+            # truncated steps).
+            done_np = np.logical_or(terminated, truncated)
+            done = torch.as_tensor(done_np, dtype=torch.float32, device=self.device)
 
             buffer.append(
                 log_prob=cat.log_prob(action),
@@ -252,6 +268,11 @@ class A2CVectorizedTrainer:
                     self.episode += 1
                     # Last completed episode's length, mirroring the episodic loop's
                     # `length` field (rather than a rolling mean over the window).
+                    # For Atari this is in raw ALE frames (~frame_skip x agent steps):
+                    # RecordEpisodeStatistics sits inside AtariPreprocessing's frame-skip
+                    # loop, matching cleanrl's ppo_atari. Note the eval path
+                    # (evaluation._run_episode) counts agent steps, so the two lengths
+                    # differ by frame_skip for Atari -- don't compare them directly.
                     self.last_length = int(fin["episode"]["l"])
 
             self.state = reset_recurrent_state(self.state, done)

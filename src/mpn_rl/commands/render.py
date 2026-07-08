@@ -8,7 +8,7 @@ import torch
 import tqdm
 import tyro
 
-from mpn_rl.envs import create_env_from_config, load_model_from_config
+from mpn_rl.envs import create_env_from_config, is_atari, load_model_from_config
 from mpn_rl.experiment import ExperimentManager
 
 
@@ -33,6 +33,8 @@ def render_to_plot(args: RenderConfig):
 
     exp_manager = ExperimentManager.load(args.experiments_dir, args.experiment_name)
     config = exp_manager.config
+    if is_atari(config["env_name"]):
+        raise ValueError("render does not support image (ALE/) envs.")
 
     device = torch.device("cpu")
     print(
