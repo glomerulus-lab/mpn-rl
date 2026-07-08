@@ -17,7 +17,7 @@ from mpn_rl.seeding import seed_rngs
 from mpn_rl.train.a2c_common import (
     A2CLosses,
     A2CTrainMetricRow,
-    OracleEvaluator,
+    NeurogymEvaluator,
     compute_losses,
     normalize_advantages,
 )
@@ -71,7 +71,7 @@ def train_a2c_episodic(
     )
 
     env = make_neurogym_a2c_env(args.env_name, env_kwargs, seed=args.seed)
-    evaluator = OracleEvaluator(
+    evaluator = NeurogymEvaluator(
         make_env,
         args.env_name,
         algorithm.num_eval_episodes,

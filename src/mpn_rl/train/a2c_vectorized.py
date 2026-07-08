@@ -21,7 +21,7 @@ from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
     A2CLosses,
     A2CTrainMetricRow,
-    OracleEvaluator,
+    NeurogymEvaluator,
     compute_losses,
     normalize_advantages,
 )
@@ -131,7 +131,7 @@ class A2CVectorizedTrainer:
             weight_decay=args.weight_decay,
         )
 
-        self.evaluator = OracleEvaluator(
+        self.evaluator = NeurogymEvaluator(
             make_env,
             args.env_name,
             self.algorithm.num_eval_episodes,

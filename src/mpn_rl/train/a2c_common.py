@@ -55,7 +55,7 @@ def compute_losses(
     return A2CLosses(actor_loss, critic_loss, total_loss)
 
 
-class OracleEvaluator:
+class NeurogymEvaluator:
     def __init__(
         self,
         make_env: Callable[[], TrialEndWrapper],
