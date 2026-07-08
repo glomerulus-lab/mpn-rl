@@ -7,7 +7,7 @@ name = "mpn-rl"
 version = "0.1.0"
 description = "Multi-Plasticity Networks for Reinforcement Learning"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
     "torch>=2.0.0",
     "numpy>=1.24.0",
@@ -43,6 +43,11 @@ dev = [
 testpaths = ["src"]
 python_files = ["*_test.py"]
 
+[tool.uv]
+# Keep the cache on /research (same fs as .venv): the default ~/.cache/uv is on the
+# home fs, which has a tiny quota and forces copies instead of hardlinks across fs.
+cache-dir = ".uv-cache"
+
 # Pin torch to a CUDA 12.x build. The PyPI default is +cu130 (CUDA 13), which
 # only runs on the pool's 13.x-driver GPU nodes (the RTX 4090s); a cu126 build
 # runs on every GPU node — 12.4 nodes via CUDA minor-version forward-compat and
@@ -56,7 +61,7 @@ explicit = true
 torch = { index = "pytorch-cu126" }
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py311"
 extend-exclude = [".uv-cache", "notebooks"]
 
 [tool.ruff.lint]
@@ -73,11 +78,11 @@ combine-as-imports = true
 "plots/plot_trial_lengths*.py" = ["E402"]
 
 [tool.black]
-target-version = ["py313"]
+target-version = ["py311"]
 
 [tool.mypy]
 plugins = ['pydantic.mypy']
-python_version = "3.13"
+python_version = "3.11"
 strict = true
 warn_unused_ignores = true
 disallow_untyped_defs = true
