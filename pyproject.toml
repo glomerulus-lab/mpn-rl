@@ -116,7 +116,6 @@ exclude = [
     'src/mpn_rl/models/actor_critic.py',
     'src/mpn_rl/neurogym_wrapper.py',
     'src/mpn_rl/nn/mpn.py',
-    'src/mpn_rl/oracle_agents.py',
     'src/mpn_rl/temporal_order_env.py',
     'test_all_envs.py',
 ]

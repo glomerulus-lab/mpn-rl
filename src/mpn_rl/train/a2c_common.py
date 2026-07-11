@@ -8,7 +8,7 @@ from mpn_rl.envs import TrialEndWrapper, make_a2c_env
 from mpn_rl.evaluation import evaluate_actorcritic
 from mpn_rl.experiment import EvalMetricRow, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.oracle_agents import GTOracle
+from mpn_rl.models.neurogym_oracle import GTOracle
 
 
 class A2CTrainMetricRow(TrainMetricRow):

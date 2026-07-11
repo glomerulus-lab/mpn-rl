@@ -109,7 +109,7 @@ python query_experiments.py compare --model-type mpn
 - **`custom_envs.py`**: Custom RL environments (IntervalTiming1D, IntervalDisc1D, DelayMatchSample)
 - **`src/mpn_rl/temporal_order_env.py`**: TemporalOrder environment family
 - **`src/mpn_rl/experiment.py`**: ExperimentManager, checkpointing, JSONL metrics
-- **`src/mpn_rl/oracle_agents.py`**: Oracle baselines for all supported environments
+- **`src/mpn_rl/models/neurogym_oracle.py`**: Oracle baselines for all supported environments
 - **`query_experiments.py`**: Live DuckDB queries over experiment output files
 - **`plots/`**: Plotting scripts for rewards, sweeps, trial lengths
 
