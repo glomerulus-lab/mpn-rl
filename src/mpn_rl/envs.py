@@ -133,12 +133,38 @@ def is_atari(env_name: str) -> bool:
     return env_name.startswith("ALE/")
 
 
+def make_a2c_env(
+    env_name: str,
+    seed: int | None = None,
+    *,
+    training: bool,
+    env_kwargs: dict[str, Any],
+) -> gymnasium.Env[Any, Any]:
+    """Construct the A2C env for either family, dispatching on the env name.
+
+    `training` selects the train-only wrappers: for Atari that is
+    RecordEpisodeStatistics + reward sign-clipping (inside make_atari_env); for
+    NeuroGym it is the outer RecordEpisodeStatistics that lets the training loop
+    read episode stats. Eval (training=False) omits them.
+    """
+    if is_atari(env_name):
+        assert not env_kwargs, f"env_kwargs unsupported for ALE env {env_name!r}"
+        return make_atari_env(env_name, seed=seed, training=training)
+    env: gymnasium.Env[Any, Any] = make_neurogym_a2c_env(
+        env_name, env_kwargs, seed=seed
+    )
+    if training:
+        env = RecordEpisodeStatistics(env)
+    return env
+
+
 def create_env_from_config(config, device="cpu", max_episode_steps=500):
     """Rebuild the environment used during training from a saved config dict."""
-    env_name = config["env_name"]
-    if is_atari(env_name):
-        return make_atari_env(env_name, training=False)
-    return make_neurogym_a2c_env(env_name, config.get("env_kwargs", {}))
+    return make_a2c_env(
+        config["env_name"],
+        training=False,
+        env_kwargs=config.get("env_kwargs", {}),
+    )
 
 
 def load_model_from_config(config, device):

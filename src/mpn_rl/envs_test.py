@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from mpn_rl.envs import make_atari_env, make_neurogym_env
+from mpn_rl.envs import make_a2c_env, make_atari_env, make_neurogym_env
 
 
 def _get_frames(env: Any, actions: list[int]) -> npt.NDArray[Any]:
@@ -120,3 +120,37 @@ def test_make_atari_env_skips_fire_reset_on_non_fire_game() -> None:
     env = make_atari_env("ALE/Freeway-v5", seed=0, training=True)
     assert env.observation_space.shape == (1, 84, 84)
     env.step(0)
+
+
+def _first_episode_info(
+    env: Any, action: int = 0, max_steps: int = 200
+) -> dict[str, Any]:
+    for _ in range(max_steps):
+        _, _, terminated, truncated, info = env.step(action)
+        if terminated or truncated:
+            assert isinstance(info, dict)
+            return info
+    raise AssertionError("env did not terminate an episode")
+
+
+def test_make_a2c_env_neurogym_training_records_episode_stats() -> None:
+    env = make_a2c_env("GoNogo-v0", seed=0, training=True, env_kwargs={})
+    env.reset(seed=0)
+    assert "episode" in _first_episode_info(env)
+
+
+def test_make_a2c_env_neurogym_eval_omits_episode_stats() -> None:
+    env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
+    env.reset(seed=0)
+    assert "episode" not in _first_episode_info(env)
+
+
+def test_make_a2c_env_dispatches_atari_by_name() -> None:
+    env = make_a2c_env("ALE/Pong-v5", seed=0, training=False, env_kwargs={})
+    assert env.observation_space.shape == (1, 84, 84)
+
+
+def test_make_a2c_env_dispatches_neurogym_by_name() -> None:
+    env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
+    shape = env.observation_space.shape
+    assert shape is not None and len(shape) == 1

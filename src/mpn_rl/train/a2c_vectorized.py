@@ -9,7 +9,7 @@ import tqdm
 
 from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
 from mpn_rl.device import get_device
-from mpn_rl.envs import TrialEndWrapper, is_atari, make_atari_env, make_neurogym_a2c_env
+from mpn_rl.envs import TrialEndWrapper, is_atari, make_a2c_env, make_neurogym_a2c_env
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import (
@@ -98,11 +98,8 @@ class A2CVectorizedTrainer:
 
         def make_train_env(seed: int) -> Callable[[], gymnasium.Env[Any, Any]]:
             def thunk() -> gymnasium.Env[Any, Any]:
-                if is_atari(args.env_name):
-                    # RecordEpisodeStatistics is placed innermost inside make_atari_env.
-                    return make_atari_env(args.env_name, seed=seed, training=True)
-                return gymnasium.wrappers.RecordEpisodeStatistics(  # type: ignore[attr-defined]
-                    make_env(seed)
+                return make_a2c_env(
+                    args.env_name, seed=seed, training=True, env_kwargs=env_kwargs
                 )
 
             return thunk
