@@ -62,7 +62,6 @@ def test_neurogym_evaluator_rolls_model_and_oracle_on_same_trials() -> None:
 
     evaluator = NeurogymEvaluator(
         make_env,  # type: ignore[arg-type]
-        task,
         num_episodes=5,
         max_episode_steps=200,
         device=torch.device("cpu"),

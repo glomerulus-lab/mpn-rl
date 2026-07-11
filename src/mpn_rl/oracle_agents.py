@@ -14,124 +14,50 @@ paper environments:
 
 Usage
 -----
-    from mpn_rl.oracle_agents import evaluate_oracle
-
-    oracle_reward = evaluate_oracle("GoNogo-v0", n_episodes=100,
-                                    max_steps=10_000)
-    pct = eval_reward / oracle_reward * 100
+    env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
+    rewards, _ = evaluate_actorcritic(GTOracle(env), env, 100, 500, device)
+    pct = eval_reward / float(np.mean(rewards)) * 100
 """
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any
 
+import gymnasium
 import numpy as np
+import torch
 
 
-class GTOracle:
-    """Universal oracle that follows env.gt_now at every step.
+class GTOracle(torch.nn.Module):
+    """Optimal policy for neurogym TrialEnvs: plays env.gt_now every step.
 
-    Works for all neurogym TrialEnv environments: the environment itself
-    exposes the ground-truth action via ``env.gt_now``, which is 0 (fixate /
-    hold) outside of the response window and the correct discrete action
-    inside it.
+    Bound to the env it rolls on so it can be passed to evaluate_actorcritic like
+    any learned policy. It ignores the observation and reads the ground-truth
+    action from ``env.gt_now`` (0 = fixate/hold outside the response window, the
+    correct discrete action inside it).
     """
 
-    def reset(self) -> None:
-        pass  # stateless
+    def __init__(self, env: gymnasium.Env[Any, Any]) -> None:
+        super().__init__()
+        self._env = env
+        assert isinstance(env.action_space, gymnasium.spaces.Discrete)
+        self._num_actions = int(env.action_space.n)
 
-    def act(self, obs: np.ndarray, unwrapped_env) -> int:
-        """Return the ground-truth action for the current step.
-
-        Args:
-            obs: Current observation (unused — oracle peeks at the env).
-            unwrapped_env: The unwrapped neurogym TrialEnv instance,
-                giving access to ``gt_now``.
-
-        Returns:
-            Integer action.
-        """
-        return int(unwrapped_env.gt_now)
-
-
-def evaluate_oracle(
-    env_name: str,
-    n_episodes: int = 200,
-    max_steps: int = 10_000,
-    seed: Optional[int] = 0,
-    env_factory=None,
-) -> float:
-    """Run the GTOracle and return the mean per-episode reward.
-
-    Args:
-        env_name: NeuroGym environment ID (e.g. ``"GoNogo-v0"``). Used only
-            when *env_factory* is None.
-        n_episodes: Number of full episodes to average over.
-        max_steps: Hard step cap per episode (mirrors training
-            ``max_episode_steps``).
-        seed: Optional RNG seed for the environment.
-        env_factory: Optional callable that returns a fresh neurogym env with
-            the correct reward configuration. When provided, *env_name* is
-            ignored. Pass this to keep oracle rewards consistent with the
-            training environment.
-
-    Returns:
-        Mean total reward per episode achieved by the perfect oracle.
-    """
-    # imported lazily so the module is importable even without neurogym installed
-    from mpn_rl.envs import make_neurogym_env
-
-    if env_factory is not None:
-        env = env_factory()  # already carries its seed
-    else:
-        env = make_neurogym_env(env_name, seed=seed)
-
-    oracle = GTOracle()
-    episode_rewards: list[float] = []
-
-    # Seeded once above, then episodes are drawn from one continuous stream of
-    # plain resets -- the same seeding the model's eval env uses, so the oracle
-    # rolls out on the exact same trials the model was scored on.
-    for _ in range(n_episodes):
-        obs, _ = env.reset()
-        oracle.reset()
-        ep_reward = 0.0
-        for _ in range(max_steps):
-            action = oracle.act(obs, env.unwrapped)
-            obs, reward, terminated, truncated, _ = env.step(action)
-            ep_reward += reward
-            if terminated or truncated:
-                break
-        episode_rewards.append(ep_reward)
-
-    env.close()
-    return float(np.mean(episode_rewards))
-
-
-def get_oracle_reward(
-    env_name: str,
-    n_episodes: int = 200,
-    max_steps: int = 10_000,
-    seed: int = 0,
-    env_factory=None,
-) -> float:
-    """Evaluate the oracle and return the mean reward.
-
-    Pass *env_factory* to ensure the oracle uses the same reward configuration
-    as the training environment (e.g. after reward patching). When omitted,
-    a fresh environment is created from *env_name* with default rewards.
-    """
-    return evaluate_oracle(
-        env_name,
-        n_episodes=n_episodes,
-        max_steps=max_steps,
-        seed=seed,
-        env_factory=env_factory,
-    )
+    def forward(
+        self, obs_t: torch.Tensor, state: Any
+    ) -> tuple[torch.Tensor, torch.Tensor, None]:
+        assert obs_t.shape[0] == 1, "GTOracle is bound to one env; batch must be 1"
+        action = int(self._env.unwrapped.gt_now)  # type: ignore[attr-defined]
+        dist = torch.zeros(1, self._num_actions, device=obs_t.device)
+        dist[0, action] = 1.0
+        return dist, torch.zeros(1, 1, device=obs_t.device), None
 
 
 if __name__ == "__main__":
-    """Quick sanity check across all paper environments."""
+    # Quick sanity check across all paper environments.
+    from mpn_rl.envs import make_a2c_env
+    from mpn_rl.evaluation import evaluate_actorcritic
+
     PAPER_ENVS = [
         "ContextDecisionMaking-v0",
         "DelayComparison-v0",
@@ -153,5 +79,9 @@ if __name__ == "__main__":
     print(f"{'Environment':<45} {'Oracle Reward':>14}")
     print("-" * 62)
     for env_name in PAPER_ENVS:
-        r = evaluate_oracle(env_name, n_episodes=200, seed=42)
-        print(f"{env_name:<45} {r:>14.3f}")
+        env = make_a2c_env(env_name, seed=42, training=False, env_kwargs={})
+        rewards, _ = evaluate_actorcritic(
+            GTOracle(env), env, 200, 10_000, torch.device("cpu")
+        )
+        env.close()
+        print(f"{env_name:<45} {float(np.mean(rewards)):>14.3f}")

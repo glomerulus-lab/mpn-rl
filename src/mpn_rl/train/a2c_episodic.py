@@ -73,7 +73,6 @@ def train_a2c_episodic(
     env = make_neurogym_a2c_env(args.env_name, env_kwargs, seed=args.seed)
     evaluator = NeurogymEvaluator(
         make_env,
-        args.env_name,
         algorithm.num_eval_episodes,
         algorithm.max_episode_steps,
         device,

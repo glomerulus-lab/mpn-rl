@@ -144,7 +144,6 @@ class A2CVectorizedTrainer:
         else:
             self.evaluator = NeurogymEvaluator(
                 make_env,
-                args.env_name,
                 self.algorithm.num_eval_episodes,
                 self.algorithm.eval_max_episode_steps,
                 self.device,
