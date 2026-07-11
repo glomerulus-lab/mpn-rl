@@ -41,8 +41,8 @@ def train_a2c_episodic(
     torch.set_num_threads(1)
     device = get_device(args.device)
 
-    def make_env() -> TrialEndWrapper:
-        return make_neurogym_a2c_env(args.env_name, env_kwargs)
+    def make_env(seed: int | None = None) -> TrialEndWrapper:
+        return make_neurogym_a2c_env(args.env_name, env_kwargs, seed=seed)
 
     # Build one env to get dims, then close it
     _tmp = make_env()

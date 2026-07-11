@@ -82,20 +82,17 @@ def evaluate_oracle(
     from mpn_rl.envs import make_neurogym_env
 
     if env_factory is not None:
-        env = env_factory()
+        env = env_factory()  # already carries its seed
     else:
-        env = make_neurogym_env(env_name)
+        env = make_neurogym_env(env_name, seed=seed)
 
     oracle = GTOracle()
     episode_rewards: list[float] = []
 
-    for ep_idx in range(n_episodes):
-        # TrialEnv uses self.rng (np.random.RandomState) for all trial
-        # randomness; reset(seed=...) only updates gymnasium's np_random and
-        # does NOT reseed self.rng.  Reseed it directly for reproducibility.
-        ep_seed = (seed + ep_idx) if seed is not None else None
-        if ep_seed is not None:
-            env.unwrapped.rng = np.random.RandomState(ep_seed)
+    # Seeded once above, then episodes are drawn from one continuous stream of
+    # plain resets -- the same seeding the model's eval env uses, so the oracle
+    # rolls out on the exact same trials the model was scored on.
+    for _ in range(n_episodes):
         obs, _ = env.reset()
         oracle.reset()
         ep_reward = 0.0

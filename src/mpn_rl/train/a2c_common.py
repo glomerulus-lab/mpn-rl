@@ -4,8 +4,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from mpn_rl.envs import TrialEndWrapper
-from mpn_rl.evaluation import evaluate_actorcritic, evaluate_actorcritic_atari
+from mpn_rl.envs import TrialEndWrapper, make_a2c_env
+from mpn_rl.evaluation import evaluate_actorcritic
 from mpn_rl.experiment import EvalMetricRow, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.oracle_agents import get_oracle_reward
@@ -63,7 +63,7 @@ def compute_losses(
 class NeurogymEvaluator:
     def __init__(
         self,
-        make_env: Callable[[], TrialEndWrapper],
+        make_env: Callable[[int | None], TrialEndWrapper],
         env_name: str,
         num_episodes: int,
         max_episode_steps: int,
@@ -79,14 +79,11 @@ class NeurogymEvaluator:
 
     def evaluate(self, model: ActorCriticNet) -> A2CEvalMetricRow:
         eval_seed = int(self._rng.integers(0, 2**31))
+        env = self._make_env(eval_seed)
         eval_rewards, _ = evaluate_actorcritic(
-            model,
-            self._make_env,
-            self._num_episodes,
-            self._max_episode_steps,
-            eval_seed,
-            self._device,
+            model, env, self._num_episodes, self._max_episode_steps, self._device
         )
+        env.close()
         eval_reward = float(np.mean(eval_rewards))
         eval_reward_std = float(np.std(eval_rewards))
         oracle_reward = get_oracle_reward(
@@ -94,7 +91,7 @@ class NeurogymEvaluator:
             n_episodes=self._num_episodes,
             max_steps=self._max_episode_steps,
             seed=eval_seed,
-            env_factory=self._make_env,
+            env_factory=lambda: self._make_env(eval_seed),
         )
         pct_oracle = (
             (eval_reward / oracle_reward * 100.0) if oracle_reward > 0 else None
@@ -124,14 +121,13 @@ class AtariEvaluator:
 
     def evaluate(self, model: ActorCriticNet) -> AtariEvalMetricRow:
         eval_seed = int(self._rng.integers(0, 2**31))
-        rewards, _ = evaluate_actorcritic_atari(
-            model,
-            self._env_name,
-            self._num_episodes,
-            self._max_episode_steps,
-            self._device,
-            eval_seed,
+        env = make_a2c_env(
+            self._env_name, seed=eval_seed, training=False, env_kwargs={}
         )
+        rewards, _ = evaluate_actorcritic(
+            model, env, self._num_episodes, self._max_episode_steps, self._device
+        )
+        env.close()
         return AtariEvalMetricRow(
             reward=float(np.mean(rewards)),
             reward_std=float(np.std(rewards)),

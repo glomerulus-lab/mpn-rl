@@ -1,13 +1,12 @@
 """Greedy evaluation of trained agents."""
 
-from typing import Any, Callable
+from typing import Any
 
 import gymnasium
 import numpy as np
 import torch
 import tqdm
 
-from mpn_rl.envs import make_atari_env
 from mpn_rl.models.supervised import SupervisedNet
 from mpn_rl.supervised_data import MaskedSequenceSampler
 
@@ -40,63 +39,32 @@ def _run_episode(
 
 def evaluate_actorcritic(
     model: torch.nn.Module,
-    env_factory: Callable[[], gymnasium.Env[Any, Any]],
+    env: gymnasium.Env[Any, Any],
     num_episodes: int,
     max_steps: int,
-    seed: int | None,
     device: torch.device,
     progress: bool = False,
 ) -> tuple[list[float], list[int]]:
-    """Evaluate ActorCriticNet greedily on a fresh env from env_factory.
+    """Greedy eval on a single pre-seeded env, reset between episodes.
 
-    Returns (per-episode rewards, per-episode lengths). progress=True shows a
-    tqdm bar.
+    The env must already carry its eval seed (the caller builds it via
+    make_a2c_env(seed=...)); the per-episode plain resets then draw from one
+    reproducible stream, so seeding is uniform across env families. Returns
+    (per-episode rewards, per-episode lengths). progress=True shows a tqdm bar.
     """
     model.eval()
-    rewards = []
-    lengths = []
+    rewards: list[float] = []
+    lengths: list[int] = []
     bar = tqdm.tqdm(
         range(num_episodes), desc="Evaluating", unit="episode", disable=not progress
     )
     with torch.no_grad():
-        for ep in bar:
-            env = env_factory()
-            if seed is not None:
-                env.unwrapped.rng = np.random.RandomState(seed + ep)
+        for _ in bar:
             obs, _ = env.reset()
             ep_reward, ep_length = _run_episode(model, env, obs, max_steps, device)
             rewards.append(ep_reward)
             lengths.append(ep_length)
-            env.close()
             bar.set_postfix(reward=f"{ep_reward:.2f}")
-    model.train()
-    return rewards, lengths
-
-
-def evaluate_actorcritic_atari(
-    model: torch.nn.Module,
-    env_name: str,
-    num_episodes: int,
-    max_steps: int,
-    device: torch.device,
-    seed: int | None,
-) -> tuple[list[float], list[int]]:
-    """Greedy eval on a single reused ALE env, reset between episodes.
-
-    ALE construction is expensive, so one env is reused; only the first reset is
-    seeded, so the episodes come from one reproducible stream (see AtariEvaluator).
-    """
-    model.eval()
-    env = make_atari_env(env_name, training=False)
-    rewards = []
-    lengths = []
-    with torch.no_grad():
-        for ep in range(num_episodes):
-            obs, _ = env.reset(seed=seed if ep == 0 else None)
-            ep_reward, ep_length = _run_episode(model, env, obs, max_steps, device)
-            rewards.append(ep_reward)
-            lengths.append(ep_length)
-    env.close()
     model.train()
     return rewards, lengths
 

@@ -6,12 +6,8 @@ import numpy as np
 import tyro
 
 from mpn_rl.device import get_device
-from mpn_rl.envs import create_env_from_config, is_atari, load_model_from_config
-from mpn_rl.evaluation import (
-    evaluate_actorcritic,
-    evaluate_actorcritic_atari,
-    evaluate_supervised,
-)
+from mpn_rl.envs import load_model_from_config, make_a2c_env
+from mpn_rl.evaluation import evaluate_actorcritic, evaluate_supervised
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.supervised_data import MaskedSequenceSampler
@@ -87,25 +83,16 @@ def _eval_actorcritic(args, config, model, device):
         else config.get("num_eval_episodes", 10)
     )
     print(f"Evaluating for {num_episodes} episodes\n")
-    if is_atari(config["env_name"]):
-        rewards, lengths = evaluate_actorcritic_atari(
-            model,
-            config["env_name"],
-            num_episodes,
-            args.max_episode_steps,
-            device,
-            args.seed,
-        )
-    else:
-        rewards, lengths = evaluate_actorcritic(
-            model,
-            lambda: create_env_from_config(config),
-            num_episodes,
-            args.max_episode_steps,
-            args.seed,
-            device,
-            progress=True,
-        )
+    env = make_a2c_env(
+        config["env_name"],
+        seed=args.seed,
+        training=False,
+        env_kwargs=config.get("env_kwargs", {}),
+    )
+    rewards, lengths = evaluate_actorcritic(
+        model, env, num_episodes, args.max_episode_steps, device, progress=True
+    )
+    env.close()
 
     print("\n" + "=" * 60)
     print("Evaluation Results:")
