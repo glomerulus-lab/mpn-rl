@@ -104,7 +104,7 @@ def make_atari_env(
     if training:
         env = RecordEpisodeStatistics(env)
     # terminal_on_life_loss=False (Machado et al. 2018, section 3.1: terminate only on game
-    # over, not on life loss). It also has to be False mechanically -- SyncVectorEnv
+    # over, not on life loss). It also has to be False mechanically -- the vector env
     # auto-resets an env on termination, and AtariPreprocessing.reset() starts a fresh game,
     # so terminating on each life loss would discard the game's remaining lives.
     # scale_obs=False: keep uint8; GrayscaleImageEncoder divides by 255 itself.

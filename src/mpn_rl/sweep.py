@@ -70,6 +70,7 @@ def create_sweep(
     config_file: Path,
     sweep_name: str | None,
     results_dir: Path,
+    request_cpus: int = 1,
     request_memory_gb: int = 2,
     max_materialize: int = 50,
     wandb_entity: str | None = None,
@@ -112,12 +113,16 @@ def create_sweep(
         "universe = vanilla\n"
         f"executable = {run_script.resolve()}\n"
         f"initialdir = {Path.cwd()}\n"
-        "request_cpus   = 1\n"
+        f"request_cpus   = {request_cpus}\n"
         f"request_gpus   = {request_gpus}\n"
         f"request_memory = {request_memory_gb}GB\n"
-        # Training is single-threaded sequential RL with tiny nets; pin BLAS/Torch
-        # threads to 1 so a job can't oversubscribe its slot (libs otherwise size
-        # threads to the whole machine, not the Condor allocation).
+        # Pin each math-lib thread pool to 1 so a *process* uses one thread. These are
+        # orthogonal to request_cpus: the pins cap intra-process threads, while
+        # request_cpus sizes the slot to hold the job's processes. A sync (NeuroGym)
+        # job is one such process; an async (Atari) job forks num_envs env workers that
+        # inherit this environment, so set request_cpus ~= num_envs + 1 to give each
+        # worker a core. Without the pins, every worker would size its pool to the whole
+        # machine and oversubscribe the allocation.
         'environment = "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1"\n'
         f"output = {sweep_dir}/logs/{name}-$INT(Process,%04d).out\n"
         f"error  = {sweep_dir}/logs/{name}-$INT(Process,%04d).err\n"

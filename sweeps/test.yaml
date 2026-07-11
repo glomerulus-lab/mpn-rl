@@ -1,0 +1,30 @@
+# Single-experiment sweep for probing per-job CPU requests (start-sweep --request_cpus N).
+env_name: ALE/Pong-v5
+
+model:
+  - model_type: mpn
+    mpn_bias: false
+    eta_init: null
+    lambda_max: 0.99
+    m_detach: none
+
+hidden_dim: 128
+num_layers: 1
+learning_rate: 0.00025
+grad_clip: 10
+seed: 1
+device: gpu
+
+algorithm:
+  algorithm: a2c-vectorized
+  num_envs: 16
+  num_steps: 128
+  total_frames: 50000000
+  gamma: 0.99
+  gae_lambda: 0.95
+  entropy_coef: 0.01
+  value_coef: 0.5
+  eval_every_n_iters: 250
+  num_eval_episodes: 10
+  eval_max_episode_steps: 27000
+  best_model_eval_window: 3

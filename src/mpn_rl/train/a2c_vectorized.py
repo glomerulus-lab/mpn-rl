@@ -104,9 +104,17 @@ class A2CVectorizedTrainer:
 
             return thunk
 
-        self.envs = gymnasium.vector.SyncVectorEnv(
-            [make_train_env(s) for s in spawn_seeds(args.seed, self.algorithm.num_envs)]
-        )
+        env_thunks = [
+            make_train_env(s) for s in spawn_seeds(args.seed, self.algorithm.num_envs)
+        ]
+        # Atari stepping (ALE emulation + 84x84 preprocessing) dominates wall-clock, so
+        # run each env in its own subprocess. NeuroGym obs are tiny vectors and stepping
+        # is cheap, so IPC overhead would only make async slower -- keep those in-process.
+        self.envs: gymnasium.vector.VectorEnv
+        if is_atari(args.env_name):
+            self.envs = gymnasium.vector.AsyncVectorEnv(env_thunks)
+        else:
+            self.envs = gymnasium.vector.SyncVectorEnv(env_thunks)
         assert self.envs.single_observation_space.shape is not None
         assert isinstance(self.envs.single_action_space, gymnasium.spaces.Discrete)
         obs_shape = self.envs.single_observation_space.shape
@@ -243,10 +251,10 @@ class A2CVectorizedTrainer:
                 action.cpu().numpy()
             )
             self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
-            # done drives the per-env state reset, and SyncVectorEnv autoresets on
-            # either flag, so both MUST be included. It also feeds GAE, where lumping
-            # truncation in is the cleanrl-parity approximation (no value bootstrap on
-            # truncated steps).
+            # done drives the per-env state reset, and the vector env (Sync or Async)
+            # autoresets on either flag, so both MUST be included. It also feeds GAE,
+            # where lumping truncation in is the cleanrl-parity approximation (no value
+            # bootstrap on truncated steps).
             done_np = np.logical_or(terminated, truncated)
             done = torch.as_tensor(done_np, dtype=torch.float32, device=self.device)
 

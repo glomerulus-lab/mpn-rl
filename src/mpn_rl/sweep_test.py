@@ -167,6 +167,16 @@ def test_create_sweep_writes_condor_job() -> None:
     assert f"Queue args from {sweep_dir}/args.txt" in job
 
 
+def test_create_sweep_honors_request_cpus() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        results_dir = Path(directory)
+        config_file = results_dir / "mysweep.yaml"
+        config_file.write_text("model: [{model_type: mpn}]\n")
+        sweep_dir, _ = create_sweep(config_file, None, results_dir, request_cpus=17)
+        job = (sweep_dir / "sweep.job").read_text()
+    assert "request_cpus   = 17" in job
+
+
 def test_create_sweep_requests_gpu_for_gpu_device() -> None:
     with tempfile.TemporaryDirectory() as directory:
         results_dir = Path(directory)

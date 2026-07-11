@@ -19,6 +19,14 @@ class StartSweepCommand(BaseModel):
         bool,
         tyro.conf.arg(help="Submit even if the working tree has uncommitted changes"),
     ] = False
+    request_cpus: Annotated[
+        int,
+        tyro.conf.arg(
+            help="Per-job CPU request. Sync/NeuroGym jobs want 1; async/Atari jobs fork "
+            "num_envs env workers, so set this to ~num_envs + 1."
+        ),
+        Field(ge=1),
+    ] = 1
     request_memory_gb: Annotated[
         int, tyro.conf.arg(help="Per-job memory request in GB"), Field(ge=1)
     ] = 2
@@ -46,6 +54,7 @@ def start_sweep(command: StartSweepCommand) -> None:
         command.config_file,
         command.name,
         command.results_dir,
+        request_cpus=command.request_cpus,
         request_memory_gb=command.request_memory_gb,
         max_materialize=command.max_materialize,
         wandb_entity=command.wandb_entity,
