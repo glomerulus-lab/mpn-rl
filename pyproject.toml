@@ -25,6 +25,7 @@ dependencies = [
     "uuid6>=2025.0.1",
     "autorom[accept-rom-license]>=0.6.1",
     "opencv-python>=5.0.0.93",
+    "seaborn>=0.13.2",
 ]
 
 [tool.setuptools]

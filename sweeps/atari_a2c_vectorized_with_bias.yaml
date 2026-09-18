@@ -1,0 +1,48 @@
+# Does the MPN bias term help on Atari? Bias variant of atari_a2c_vectorized.yaml.
+env_name:
+  - ALE/Boxing-v5
+  - ALE/Breakout-v5
+  - ALE/Pong-v5
+  - ALE/Asterix-v5
+  - ALE/BeamRider-v5
+  - ALE/Freeway-v5
+  - ALE/Seaquest-v5
+  - ALE/SpaceInvaders-v5
+
+model:
+  - model_type: mpn
+    mpn_bias: true
+    eta_init: null
+    lambda_max: 0.99
+    m_detach: none
+
+  - model_type: lstm
+
+hidden_dim: 256
+num_layers: [1, 2]
+learning_rate: 0.00025
+grad_clip: 10
+seed: [1, 2, 3]
+device: gpu
+
+algorithm:
+  algorithm: a2c-vectorized
+  num_envs: 16
+  num_steps: 128
+  # total_frames counts AGENT steps (num_iterations = total_frames // (num_envs*num_steps),
+  # one step/env per rollout tick). With AtariPreprocessing frame_skip=4, 50M agent steps =
+  # 200M ALE frames, matching Machado's 50M-step / 200M-frame budget.
+  total_frames: 50000000
+  gamma: 0.99
+  gae_lambda: 0.95
+  entropy_coef: 0.01
+  value_coef: 0.5
+  eval_every_n_iters: 250
+  num_eval_episodes: 10
+  eval_max_episode_steps: 27000
+  # Selects which snapshot becomes best_model.pt (training-loop only; the analysis-time
+  # smoothed-peak comparison metric sets its own window over metrics.jsonl). Narrow so the
+  # checkpoint lands near the true peak to inspect best-case capability, rather than
+  # trailing a rising curve: W=3 averages 30 episodes over ~3% of the run -- enough to
+  # reject a single lucky eval, tight enough not to lag the peak (W=15 lagged ~15%).
+  best_model_eval_window: 3
