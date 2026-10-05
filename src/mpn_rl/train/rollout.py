@@ -1,0 +1,105 @@
+from typing import NamedTuple
+
+import gymnasium
+import numpy as np
+import torch
+
+from mpn_rl.models.actor_critic import ActorCriticNet
+from mpn_rl.nn.recurrent_core import RecurrentState, reset_recurrent_state
+
+
+class EpisodeStat(NamedTuple):
+    reward: float
+    length: int
+
+
+class Rollout(NamedTuple):
+    log_probs: torch.Tensor
+    values: torch.Tensor
+    rewards: torch.Tensor
+    dones: torch.Tensor
+    entropies: torch.Tensor
+
+
+class RolloutBuffer:
+    def __init__(self) -> None:
+        self.log_probs: list[torch.Tensor] = []
+        self.values: list[torch.Tensor] = []
+        self.rewards: list[torch.Tensor] = []
+        self.dones: list[torch.Tensor] = []
+        self.entropies: list[torch.Tensor] = []
+
+    def append(
+        self,
+        *,
+        log_prob: torch.Tensor,
+        value: torch.Tensor,
+        reward: torch.Tensor,
+        done: torch.Tensor,
+        entropy: torch.Tensor,
+    ) -> None:
+        self.log_probs.append(log_prob)
+        self.values.append(value)
+        self.rewards.append(reward)
+        self.dones.append(done)
+        self.entropies.append(entropy)
+
+    def stack(self) -> Rollout:
+        return Rollout(
+            log_probs=torch.stack(self.log_probs),
+            values=torch.stack(self.values),
+            rewards=torch.stack(self.rewards),
+            dones=torch.stack(self.dones),
+            entropies=torch.stack(self.entropies),
+        )
+
+
+def collect_rollout(
+    *,
+    model: ActorCriticNet,
+    envs: gymnasium.vector.VectorEnv,
+    obs: torch.Tensor,
+    state: RecurrentState,
+    num_steps: int,
+    device: torch.device,
+) -> tuple[Rollout, torch.Tensor, RecurrentState, list[EpisodeStat]]:
+    """Step the vector env num_steps times, carrying the recurrent state across steps.
+
+    Returns the stacked rollout, the next observation, the next recurrent state (with
+    the slices of envs that just ended zeroed), and one EpisodeStat per episode that
+    finished during the rollout, in the order they finished.
+
+    The returned tensors keep the graph of the forward passes that produced them.
+    """
+    buffer = RolloutBuffer()
+    episode_stats: list[EpisodeStat] = []
+    for _ in range(num_steps):
+        dist, value, state = model(obs, state)
+        cat = torch.distributions.Categorical(probs=dist)
+        action = cat.sample()
+
+        step_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
+        obs = torch.as_tensor(step_obs, dtype=torch.float32, device=device)
+        # done drives the per-env state reset, and the vector env (Sync or Async)
+        # autoresets on either flag, so both MUST be included. It also feeds GAE,
+        # where lumping truncation in is the cleanrl-parity approximation (no value
+        # bootstrap on truncated steps).
+        done_np = np.logical_or(terminated, truncated)
+        done = torch.as_tensor(done_np, dtype=torch.float32, device=device)
+
+        buffer.append(
+            log_prob=cat.log_prob(action),
+            value=value.squeeze(-1),
+            reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
+            done=done,
+            entropy=cat.entropy(),
+        )
+
+        for fin in info.get("final_info", []):
+            if fin is not None and "episode" in fin:
+                episode_stats.append(
+                    EpisodeStat(float(fin["episode"]["r"]), int(fin["episode"]["l"]))
+                )
+
+        state = reset_recurrent_state(state, done)
+    return buffer.stack(), obs, state, episode_stats

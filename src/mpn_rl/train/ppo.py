@@ -1,6 +1,6 @@
 import sys
 from collections import deque
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable
 
 import gymnasium
 import numpy as np
@@ -12,11 +12,7 @@ from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, is_atari, make_a2c_env, make_neurogym_a2c_env
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.nn.recurrent_core import (
-    RecurrentState,
-    detach_recurrent_state,
-    reset_recurrent_state,
-)
+from mpn_rl.nn.recurrent_core import RecurrentState, detach_recurrent_state
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
     A2CLosses,
@@ -27,47 +23,7 @@ from mpn_rl.train.a2c_common import (
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_gae
-
-
-class Rollout(NamedTuple):
-    log_probs: torch.Tensor
-    values: torch.Tensor
-    rewards: torch.Tensor
-    dones: torch.Tensor
-    entropies: torch.Tensor
-
-
-class RolloutBuffer:
-    def __init__(self) -> None:
-        self.log_probs: list[torch.Tensor] = []
-        self.values: list[torch.Tensor] = []
-        self.rewards: list[torch.Tensor] = []
-        self.dones: list[torch.Tensor] = []
-        self.entropies: list[torch.Tensor] = []
-
-    def append(
-        self,
-        *,
-        log_prob: torch.Tensor,
-        value: torch.Tensor,
-        reward: torch.Tensor,
-        done: torch.Tensor,
-        entropy: torch.Tensor,
-    ) -> None:
-        self.log_probs.append(log_prob)
-        self.values.append(value)
-        self.rewards.append(reward)
-        self.dones.append(done)
-        self.entropies.append(entropy)
-
-    def stack(self) -> Rollout:
-        return Rollout(
-            log_probs=torch.stack(self.log_probs),
-            values=torch.stack(self.values),
-            rewards=torch.stack(self.rewards),
-            dones=torch.stack(self.dones),
-            entropies=torch.stack(self.entropies),
-        )
+from mpn_rl.train.rollout import Rollout, collect_rollout
 
 
 class PPOTrainer:
@@ -120,8 +76,8 @@ class PPOTrainer:
         obs_shape = self.envs.single_observation_space.shape
         action_dim = int(self.envs.single_action_space.n)
 
-        self.n_steps = self.algorithm.num_steps
-        self.batch = self.algorithm.num_envs * self.n_steps
+        self.num_steps = self.algorithm.num_steps
+        self.batch = self.algorithm.num_envs * self.num_steps
         self.num_iterations = self.algorithm.total_frames // self.batch
 
         self.model = ActorCriticNet(
@@ -241,46 +197,26 @@ class PPOTrainer:
         )
 
     def _collect_rollout(self) -> Rollout:
-        buffer = RolloutBuffer()
-        for _ in range(self.n_steps):
-            dist, value, self.state = self.model(self.obs, self.state)
-            cat = torch.distributions.Categorical(probs=dist)
-            action = cat.sample()
-
-            obs, reward, terminated, truncated, info = self.envs.step(
-                action.cpu().numpy()
-            )
-            self.obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
-            # done drives the per-env state reset, and the vector env (Sync or Async)
-            # autoresets on either flag, so both MUST be included. It also feeds GAE,
-            # where lumping truncation in is the cleanrl-parity approximation (no value
-            # bootstrap on truncated steps).
-            done_np = np.logical_or(terminated, truncated)
-            done = torch.as_tensor(done_np, dtype=torch.float32, device=self.device)
-
-            buffer.append(
-                log_prob=cat.log_prob(action),
-                value=value.squeeze(-1),
-                reward=torch.as_tensor(reward, dtype=torch.float32, device=self.device),
-                done=done,
-                entropy=cat.entropy(),
-            )
-
-            for fin in info.get("final_info", []):
-                if fin is not None and "episode" in fin:
-                    self.ep_rewards.append(float(fin["episode"]["r"]))
-                    self.episode += 1
-                    # Last completed episode's length, mirroring the episodic loop's
-                    # `length` field (rather than a rolling mean over the window).
-                    # For Atari this is in raw ALE frames (~frame_skip x agent steps):
-                    # RecordEpisodeStatistics sits inside AtariPreprocessing's frame-skip
-                    # loop, matching cleanrl's ppo_atari. Note the eval path
-                    # (evaluation._run_episode) counts agent steps, so the two lengths
-                    # differ by frame_skip for Atari -- don't compare them directly.
-                    self.last_length = int(fin["episode"]["l"])
-
-            self.state = reset_recurrent_state(self.state, done)
-        return buffer.stack()
+        rollout, self.obs, self.state, episode_stats = collect_rollout(
+            model=self.model,
+            envs=self.envs,
+            obs=self.obs,
+            state=self.state,
+            num_steps=self.num_steps,
+            device=self.device,
+        )
+        for stat in episode_stats:
+            self.ep_rewards.append(stat.reward)
+            self.episode += 1
+            # Last completed episode's length, mirroring the episodic loop's
+            # `length` field (rather than a rolling mean over the window).
+            # For Atari this is in raw ALE frames (~frame_skip x agent steps):
+            # RecordEpisodeStatistics sits inside AtariPreprocessing's frame-skip
+            # loop, matching cleanrl's ppo_atari. Note the eval path
+            # (evaluation._run_episode) counts agent steps, so the two lengths
+            # differ by frame_skip for Atari -- don't compare them directly.
+            self.last_length = stat.length
+        return rollout
 
     def _update_from_rollout(self, rollout: Rollout) -> A2CLosses:
         with torch.no_grad():
