@@ -70,7 +70,7 @@ class RolloutBuffer:
         )
 
 
-class A2CVectorizedTrainer:
+class PPOTrainer:
     """Train on NeuroGym envs with vectorized, fixed-horizon A2C + GAE.
 
     Steps num_envs parallel envs, collecting num_steps-long rollouts that straddle
@@ -170,7 +170,7 @@ class A2CVectorizedTrainer:
 
     def train(self) -> None:
         self.exp_manager.log_training_start(
-            "Training with vectorized A2C + GAE on NeuroGym"
+            f"Training with {self.algorithm.algorithm} + GAE"
         )
 
         pbar = tqdm.tqdm(
@@ -316,7 +316,7 @@ class A2CVectorizedTrainer:
         return losses
 
 
-def train_a2c_vectorized(
+def train_ppo(
     args: TrainConfig, exp_manager: ExperimentManager, env_kwargs: dict[str, Any]
 ) -> None:
-    A2CVectorizedTrainer(args, exp_manager, env_kwargs).train()
+    PPOTrainer(args, exp_manager, env_kwargs).train()

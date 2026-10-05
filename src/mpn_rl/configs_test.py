@@ -78,7 +78,7 @@ def test_missing_discriminator_is_explained() -> None:
         error["msg"]
         == dedent("""\
         Invalid configuration:
-          - algorithm: no algorithm selected — set 'algorithm' to one of: a2c-episodic, a2c-vectorized, supervised.""")
+          - algorithm: no algorithm selected — set 'algorithm' to one of: a2c-episodic, a2c-vectorized, ppo, supervised.""")
     )
 
 
@@ -102,7 +102,7 @@ def test_unknown_algorithm_is_explained() -> None:
         error["msg"]
         == dedent("""\
         Invalid configuration:
-          - algorithm: unknown algorithm 'a3c' — choose one of: a2c-episodic, a2c-vectorized, supervised.""")
+          - algorithm: unknown algorithm 'a3c' — choose one of: a2c-episodic, a2c-vectorized, ppo, supervised.""")
     )
 
 

@@ -23,7 +23,7 @@ def _run_episode(
     # ep_length counts agent steps (one per env.step). For Atari this is NOT the same
     # scale as the training metric, which reports raw ALE frames (~frame_skip x this)
     # because RecordEpisodeStatistics is nested inside AtariPreprocessing's frame-skip
-    # loop there; see a2c_vectorized._collect_rollout.
+    # loop there; see ppo._collect_rollout.
     ep_length = 0
     for _ in range(max_steps):
         obs_t = torch.FloatTensor(np.asarray(obs)).unsqueeze(0).to(device)

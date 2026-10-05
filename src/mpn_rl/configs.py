@@ -181,6 +181,10 @@ class A2CVectorizedConfig(AlgorithmConfig):
         return self
 
 
+class PPOConfig(A2CVectorizedConfig):
+    algorithm: Literal["ppo"] = "ppo"  # type: ignore[assignment]
+
+
 class SupervisedConfig(AlgorithmConfig):
     algorithm: Literal["supervised"] = "supervised"
 
@@ -213,13 +217,14 @@ class SupervisedConfig(AlgorithmConfig):
     num_eval_sequences: int = Field(1000, ge=1)
 
 
-_ALGORITHM_TAGS = ["a2c-episodic", "a2c-vectorized", "supervised"]
+_ALGORITHM_TAGS = ["a2c-episodic", "a2c-vectorized", "ppo", "supervised"]
 
 
 Algorithm = Annotated[
     Union[
         Annotated[A2CEpisodicConfig, tyro.conf.subcommand("a2c-episodic")],
         Annotated[A2CVectorizedConfig, tyro.conf.subcommand("a2c-vectorized")],
+        Annotated[PPOConfig, tyro.conf.subcommand("ppo")],
         Annotated[SupervisedConfig, tyro.conf.subcommand("supervised")],
     ],
     Field(discriminator="algorithm"),
