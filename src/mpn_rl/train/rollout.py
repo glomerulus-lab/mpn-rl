@@ -98,7 +98,9 @@ def collect_rollout(
         for fin in info.get("final_info", []):
             if fin is not None and "episode" in fin:
                 episode_stats.append(
-                    EpisodeStat(float(fin["episode"]["r"]), int(fin["episode"]["l"]))
+                    EpisodeStat(
+                        float(fin["episode"]["r"][0]), int(fin["episode"]["l"][0])
+                    )
                 )
 
         state = reset_recurrent_state(state, done)
