@@ -74,12 +74,11 @@ def collect_rollout(
     buffer = RolloutBuffer()
     episode_stats: list[EpisodeStat] = []
     for _ in range(num_steps):
-        dist, value, state = model(obs, state)
+        dist, value, next_state = model(obs, state)
         cat = torch.distributions.Categorical(probs=dist)
         action = cat.sample()
 
-        step_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
-        obs = torch.as_tensor(step_obs, dtype=torch.float32, device=device)
+        next_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
         # done drives the per-env state reset, and the vector env (Sync or Async)
         # autoresets on either flag, so both MUST be included. It also feeds GAE,
         # where lumping truncation in is the cleanrl-parity approximation (no value
@@ -103,5 +102,6 @@ def collect_rollout(
                     )
                 )
 
-        state = reset_recurrent_state(state, done)
+        obs = torch.as_tensor(next_obs, dtype=torch.float32, device=device)
+        state = reset_recurrent_state(next_state, done)
     return buffer.stack(), obs, state, episode_stats
