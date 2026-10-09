@@ -85,6 +85,8 @@ def test_collect_rollout_stacks_every_field_as_steps_by_envs() -> None:
         device=torch.device("cpu"),
     )
 
+    assert rollout.obs.shape == (3, 2, 1)
+    assert rollout.actions.shape == (3, 2)
     assert rollout.log_probs.shape == (3, 2)
     assert rollout.values.shape == (3, 2)
     assert rollout.rewards.shape == (3, 2)
@@ -192,3 +194,45 @@ def test_collect_rollout_tensors_carry_the_collection_graph() -> None:
     assert rollout.entropies.requires_grad
     assert not rollout.rewards.requires_grad
     assert not rollout.dones.requires_grad
+    assert not rollout.obs.requires_grad
+    assert not rollout.actions.requires_grad
+
+
+def test_collect_rollout_obs_are_the_inputs_each_action_came_from() -> None:
+    envs = make_envs(
+        [[1.0, 2.0, 3.0, 4.0]],
+        [[10.0, 20.0, 30.0, 40.0]],
+    )
+    obs, _ = envs.reset(seed=0)
+
+    rollout, next_obs, _, _ = collect_rollout(
+        model=make_model(envs),
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=None,
+        num_steps=2,
+        device=torch.device("cpu"),
+    )
+
+    assert torch.equal(rollout.obs, torch.tensor([[[1.0], [10.0]], [[2.0], [20.0]]]))
+    assert torch.equal(next_obs, torch.tensor([[3.0], [30.0]]))
+
+
+def test_collect_rollout_initial_state_is_the_state_entering_the_rollout() -> None:
+    envs = make_envs(
+        [[1.0, 2.0, 3.0]],
+        [[10.0, 20.0, 30.0]],
+    )
+    obs, _ = envs.reset(seed=0)
+
+    rollout, _, _, _ = collect_rollout(
+        model=make_model(envs, model_type="rnn"),
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=torch.ones(1, 2, 8),
+        num_steps=1,
+        device=torch.device("cpu"),
+    )
+
+    assert isinstance(rollout.initial_state, torch.Tensor)
+    assert torch.equal(rollout.initial_state, torch.ones(1, 2, 8))

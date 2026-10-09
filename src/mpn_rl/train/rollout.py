@@ -14,6 +14,9 @@ class EpisodeStat(NamedTuple):
 
 
 class Rollout(NamedTuple):
+    initial_state: RecurrentState
+    obs: torch.Tensor
+    actions: torch.Tensor
     log_probs: torch.Tensor
     values: torch.Tensor
     rewards: torch.Tensor
@@ -22,7 +25,10 @@ class Rollout(NamedTuple):
 
 
 class RolloutBuffer:
-    def __init__(self) -> None:
+    def __init__(self, *, initial_state: RecurrentState) -> None:
+        self.initial_state = initial_state
+        self.obs: list[torch.Tensor] = []
+        self.actions: list[torch.Tensor] = []
         self.log_probs: list[torch.Tensor] = []
         self.values: list[torch.Tensor] = []
         self.rewards: list[torch.Tensor] = []
@@ -32,12 +38,16 @@ class RolloutBuffer:
     def append(
         self,
         *,
+        obs: torch.Tensor,
+        action: torch.Tensor,
         log_prob: torch.Tensor,
         value: torch.Tensor,
         reward: torch.Tensor,
         done: torch.Tensor,
         entropy: torch.Tensor,
     ) -> None:
+        self.obs.append(obs)
+        self.actions.append(action)
         self.log_probs.append(log_prob)
         self.values.append(value)
         self.rewards.append(reward)
@@ -46,6 +56,9 @@ class RolloutBuffer:
 
     def stack(self) -> Rollout:
         return Rollout(
+            initial_state=self.initial_state,
+            obs=torch.stack(self.obs),
+            actions=torch.stack(self.actions),
             log_probs=torch.stack(self.log_probs),
             values=torch.stack(self.values),
             rewards=torch.stack(self.rewards),
@@ -71,7 +84,7 @@ def collect_rollout(
 
     The returned tensors keep the graph of the forward passes that produced them.
     """
-    buffer = RolloutBuffer()
+    buffer = RolloutBuffer(initial_state=state)
     episode_stats: list[EpisodeStat] = []
     for _ in range(num_steps):
         dist, value, next_state = model(obs, state)
@@ -87,6 +100,8 @@ def collect_rollout(
         done = torch.as_tensor(done_np, dtype=torch.float32, device=device)
 
         buffer.append(
+            obs=obs,
+            action=action,
             log_prob=cat.log_prob(action),
             value=value.squeeze(-1),
             reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
