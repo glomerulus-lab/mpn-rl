@@ -12,7 +12,7 @@ from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, is_atari, make_a2c_env, make_neurogym_a2c_env
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.nn.recurrent_core import RecurrentState, detach_recurrent_state
+from mpn_rl.nn.recurrent_core import RecurrentState
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
     A2CLosses,
@@ -23,7 +23,7 @@ from mpn_rl.train.a2c_common import (
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_gae
-from mpn_rl.train.rollout import Rollout, collect_rollout
+from mpn_rl.train.rollout import Rollout, collect_rollout, replay_rollout
 
 
 class PPOTrainer:
@@ -224,7 +224,7 @@ class PPOTrainer:
 
         advantages, targets = compute_gae(
             rollout.rewards,
-            rollout.values.detach(),
+            rollout.values,
             rollout.dones,
             next_value.squeeze(-1),
             self.algorithm.gamma,
@@ -233,12 +233,14 @@ class PPOTrainer:
         if self.algorithm.normalize_advantages:
             advantages = normalize_advantages(advantages)
 
+        replay = replay_rollout(model=self.model, rollout=rollout)
+
         losses = compute_losses(
-            log_probs=rollout.log_probs,
+            log_probs=replay.log_probs,
             advantages=advantages,
-            values=rollout.values,
+            values=replay.values,
             value_targets=targets,
-            entropy=rollout.entropies.mean(),
+            entropy=replay.entropies.mean(),
             value_coef=self.algorithm.value_coef,
             entropy_coef=self.algorithm.entropy_coef,
         )
@@ -248,7 +250,6 @@ class PPOTrainer:
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
         self.optimizer.step()
 
-        self.state = detach_recurrent_state(self.state)
         return losses
 
 

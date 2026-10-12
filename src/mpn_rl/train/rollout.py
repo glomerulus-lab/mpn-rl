@@ -21,7 +21,6 @@ class Rollout(NamedTuple):
     values: torch.Tensor
     rewards: torch.Tensor
     dones: torch.Tensor
-    entropies: torch.Tensor
 
 
 class Replay(NamedTuple):
@@ -39,7 +38,6 @@ class RolloutBuffer:
         self.values: list[torch.Tensor] = []
         self.rewards: list[torch.Tensor] = []
         self.dones: list[torch.Tensor] = []
-        self.entropies: list[torch.Tensor] = []
 
     def append(
         self,
@@ -50,7 +48,6 @@ class RolloutBuffer:
         value: torch.Tensor,
         reward: torch.Tensor,
         done: torch.Tensor,
-        entropy: torch.Tensor,
     ) -> None:
         self.obs.append(obs)
         self.actions.append(action)
@@ -58,7 +55,6 @@ class RolloutBuffer:
         self.values.append(value)
         self.rewards.append(reward)
         self.dones.append(done)
-        self.entropies.append(entropy)
 
     def stack(self) -> Rollout:
         return Rollout(
@@ -69,10 +65,10 @@ class RolloutBuffer:
             values=torch.stack(self.values),
             rewards=torch.stack(self.rewards),
             dones=torch.stack(self.dones),
-            entropies=torch.stack(self.entropies),
         )
 
 
+@torch.no_grad()
 def collect_rollout(
     *,
     model: ActorCriticNet,
@@ -87,8 +83,6 @@ def collect_rollout(
     Returns the stacked rollout, the next observation, the next recurrent state (with
     the slices of envs that just ended zeroed), and one EpisodeStat per episode that
     finished during the rollout, in the order they finished.
-
-    The returned tensors keep the graph of the forward passes that produced them.
     """
     buffer = RolloutBuffer(initial_state=state)
     episode_stats: list[EpisodeStat] = []
@@ -112,7 +106,6 @@ def collect_rollout(
             value=value.squeeze(-1),
             reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
             done=done,
-            entropy=cat.entropy(),
         )
 
         for fin in info.get("final_info", []):

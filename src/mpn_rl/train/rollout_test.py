@@ -92,7 +92,6 @@ def test_collect_rollout_stacks_every_field_as_steps_by_envs() -> None:
     assert rollout.values.shape == (3, 2)
     assert rollout.rewards.shape == (3, 2)
     assert rollout.dones.shape == (3, 2)
-    assert rollout.entropies.shape == (3, 2)
     assert next_obs.shape == (2, 1)
 
 
@@ -174,7 +173,7 @@ def test_collect_rollout_zeroes_state_only_for_envs_that_just_ended() -> None:
     assert torch.count_nonzero(state[:, 1]) > 0
 
 
-def test_collect_rollout_tensors_carry_the_collection_graph() -> None:
+def test_collect_rollout_tensors_carry_no_graph() -> None:
     envs = make_envs(
         [[1.0, 2.0, 3.0]],
         [[1.0, 2.0, 3.0]],
@@ -190,9 +189,8 @@ def test_collect_rollout_tensors_carry_the_collection_graph() -> None:
         device=torch.device("cpu"),
     )
 
-    assert rollout.log_probs.requires_grad
-    assert rollout.values.requires_grad
-    assert rollout.entropies.requires_grad
+    assert not rollout.log_probs.requires_grad
+    assert not rollout.values.requires_grad
     assert not rollout.rewards.requires_grad
     assert not rollout.dones.requires_grad
     assert not rollout.obs.requires_grad
@@ -263,7 +261,6 @@ def test_replay_rollout_reproduces_collection_exactly(model_type: str) -> None:
     replay = replay_rollout(model=model, rollout=rollout)
 
     assert torch.equal(replay.log_probs, rollout.log_probs)
-    assert torch.equal(replay.entropies, rollout.entropies)
     assert torch.equal(replay.values, rollout.values)
 
 
@@ -290,7 +287,6 @@ def test_replay_rollout_evaluates_under_current_parameters() -> None:
     replay = replay_rollout(model=model, rollout=rollout)
 
     assert not torch.equal(replay.log_probs, rollout.log_probs)
-    assert not torch.equal(replay.entropies, rollout.entropies)
     assert not torch.equal(replay.values, rollout.values)
 
 
