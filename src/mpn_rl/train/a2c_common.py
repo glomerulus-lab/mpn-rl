@@ -4,7 +4,7 @@ import numpy as np
 import torch
 
 from mpn_rl.envs import TrialEndWrapper, make_a2c_env
-from mpn_rl.evaluation import evaluate_actorcritic
+from mpn_rl.evaluation.actor_critic import evaluate_actorcritic
 from mpn_rl.experiment import EvalMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.models.neurogym_oracle import GTOracle

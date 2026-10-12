@@ -7,7 +7,7 @@ import tqdm
 
 from mpn_rl.configs import SupervisedConfig, TrainConfig
 from mpn_rl.device import get_device
-from mpn_rl.evaluation import evaluate_supervised
+from mpn_rl.evaluation.supervised import evaluate_supervised
 from mpn_rl.experiment import EvalMetricRow, ExperimentManager, TrainMetricRow
 from mpn_rl.models.supervised import SupervisedNet
 from mpn_rl.seeding import seed_rngs

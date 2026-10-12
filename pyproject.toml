@@ -113,7 +113,6 @@ exclude = [
     'plots/visualize_mpn_m_matrix.py',
     'query_experiments.py',
     'src/mpn_rl/envs.py',
-    'src/mpn_rl/evaluation.py',
     'src/mpn_rl/models/actor_critic.py',
     'src/mpn_rl/neurogym_wrapper.py',
     'src/mpn_rl/nn/mpn.py',

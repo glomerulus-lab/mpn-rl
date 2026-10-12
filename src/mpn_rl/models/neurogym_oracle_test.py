@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from mpn_rl.envs import make_a2c_env
-from mpn_rl.evaluation import evaluate_actorcritic
+from mpn_rl.evaluation.actor_critic import evaluate_actorcritic
 from mpn_rl.models.neurogym_oracle import GTOracle
 
 # Min mean reward a correctly-playing oracle clears (10 episodes, seed 0). Most

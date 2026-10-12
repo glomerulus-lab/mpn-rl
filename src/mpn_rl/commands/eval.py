@@ -7,7 +7,8 @@ import tyro
 
 from mpn_rl.device import get_device
 from mpn_rl.envs import load_model_from_config, make_a2c_env
-from mpn_rl.evaluation import evaluate_actorcritic, evaluate_supervised
+from mpn_rl.evaluation.actor_critic import evaluate_actorcritic
+from mpn_rl.evaluation.supervised import evaluate_supervised
 from mpn_rl.experiment import ExperimentManager
 from mpn_rl.seeding import seed_rngs
 from mpn_rl.supervised_data import MaskedSequenceSampler
