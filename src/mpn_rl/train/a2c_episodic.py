@@ -1,6 +1,6 @@
 import random
 import sys
-from typing import Any
+from typing import Any, NamedTuple
 
 import gymnasium
 import numpy as np
@@ -11,17 +11,27 @@ import tqdm
 from mpn_rl.configs import A2CEpisodicConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
-from mpn_rl.experiment import ExperimentManager
+from mpn_rl.experiment import ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
-from mpn_rl.train.a2c_common import (
-    A2CLosses,
-    A2CTrainMetricRow,
-    NeurogymEvaluator,
-    normalize_advantages,
-)
+from mpn_rl.train.a2c_common import NeurogymEvaluator, normalize_advantages
 from mpn_rl.train.advantages import compute_monte_carlo_returns
+
+
+class A2CTrainMetricRow(TrainMetricRow):
+    frame: int
+    episode: int
+    loss: float
+    critic_loss: float
+    ep_reward: float
+    length: int
+
+
+class A2CLosses(NamedTuple):
+    actor: torch.Tensor
+    critic: torch.Tensor
+    total: torch.Tensor
 
 
 def compute_losses(
