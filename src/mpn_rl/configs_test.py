@@ -6,8 +6,10 @@ import pytest
 from pydantic import ValidationError
 
 from mpn_rl.configs import (
+    A2CEpisodicConfig,
     A2CVectorizedConfig,
     MPNConfig,
+    PPOConfig,
     TrainConfig,
     resolve_train_config,
 )
@@ -175,3 +177,17 @@ def test_atari_env_rejects_env_config() -> None:
             algorithm=A2CVectorizedConfig(),
             env_config="kwargs.json",
         )
+
+
+def test_input_noise_rejected_for_a2c_vectorized() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(algorithm=A2CVectorizedConfig(), input_noise_scale=0.1)
+
+
+def test_input_noise_rejected_for_ppo() -> None:
+    with pytest.raises(ValidationError):
+        TrainConfig(algorithm=PPOConfig(), input_noise_scale=0.1)
+
+
+def test_input_noise_accepted_for_a2c_episodic() -> None:
+    TrainConfig(algorithm=A2CEpisodicConfig(), input_noise_scale=0.1)

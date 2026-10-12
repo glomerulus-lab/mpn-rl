@@ -342,6 +342,18 @@ class TrainConfig(BaseModel, extra="forbid"):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_input_noise(self) -> "TrainConfig":
+        if self.input_noise_scale == 0.0:
+            return self
+        if isinstance(self.algorithm, A2CVectorizedConfig):
+            raise ValueError(
+                "input_noise_scale is unsupported for the a2c-vectorized and ppo "
+                "algorithms; the update replays each rollout, drawing fresh noise, "
+                "so the replayed policy is not the one that acted. Set it to 0."
+            )
+        return self
+
 
 @dataclass
 class TrainCommand:
