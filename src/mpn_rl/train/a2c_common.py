@@ -2,7 +2,6 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from mpn_rl.envs import TrialEndWrapper, make_a2c_env
 from mpn_rl.evaluation import evaluate_actorcritic
@@ -42,22 +41,6 @@ def normalize_advantages(advantages: torch.Tensor) -> torch.Tensor:
     if advantages.numel() <= 1:
         return torch.zeros_like(advantages)
     return (advantages - advantages.mean()) / (advantages.std() + 1e-8)
-
-
-def compute_losses(
-    *,
-    log_probs: torch.Tensor,
-    advantages: torch.Tensor,
-    values: torch.Tensor,
-    value_targets: torch.Tensor,
-    entropy: torch.Tensor,
-    value_coef: float,
-    entropy_coef: float,
-) -> A2CLosses:
-    actor_loss = -(log_probs * advantages).mean()
-    critic_loss = F.mse_loss(values, value_targets)
-    total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
-    return A2CLosses(actor_loss, critic_loss, total_loss)
 
 
 class NeurogymEvaluator:

@@ -5,6 +5,7 @@ from typing import Any, Callable
 import gymnasium
 import numpy as np
 import torch
+import torch.nn.functional as F
 import tqdm
 
 from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
@@ -19,11 +20,26 @@ from mpn_rl.train.a2c_common import (
     A2CTrainMetricRow,
     AtariEvaluator,
     NeurogymEvaluator,
-    compute_losses,
     normalize_advantages,
 )
 from mpn_rl.train.advantages import compute_gae
 from mpn_rl.train.rollout import Rollout, collect_rollout, replay_rollout
+
+
+def compute_losses(
+    *,
+    log_probs: torch.Tensor,
+    advantages: torch.Tensor,
+    values: torch.Tensor,
+    value_targets: torch.Tensor,
+    entropy: torch.Tensor,
+    value_coef: float,
+    entropy_coef: float,
+) -> A2CLosses:
+    actor_loss = -(log_probs * advantages).mean()
+    critic_loss = F.mse_loss(values, value_targets)
+    total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
+    return A2CLosses(actor_loss, critic_loss, total_loss)
 
 
 class PPOTrainer:

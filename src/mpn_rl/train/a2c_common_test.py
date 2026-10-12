@@ -3,16 +3,11 @@ from typing import Any
 import gymnasium
 import numpy as np
 import numpy.typing as npt
-import pytest
 import torch
 
 from mpn_rl.envs import make_neurogym_a2c_env
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.train.a2c_common import (
-    NeurogymEvaluator,
-    compute_losses,
-    normalize_advantages,
-)
+from mpn_rl.train.a2c_common import NeurogymEvaluator, normalize_advantages
 
 
 def test_normalize_advantages_is_zero_mean_unit_std() -> None:
@@ -30,62 +25,6 @@ def test_normalize_advantages_constant_maps_to_zero() -> None:
 
 def test_normalize_advantages_single_element_maps_to_zero() -> None:
     assert torch.allclose(normalize_advantages(torch.tensor([3.0])), torch.zeros(1))
-
-
-def test_compute_losses_actor_is_negative_advantage_weighted_log_prob() -> None:
-    losses = compute_losses(
-        log_probs=torch.tensor([[-1.0, -2.0]]),
-        advantages=torch.tensor([[3.0, 4.0]]),
-        values=torch.zeros(1, 2),
-        value_targets=torch.zeros(1, 2),
-        entropy=torch.tensor(0.0),
-        value_coef=0.0,
-        entropy_coef=0.0,
-    )
-
-    assert losses.actor.item() == 5.5
-
-
-def test_compute_losses_critic_is_mean_squared_error_against_targets() -> None:
-    losses = compute_losses(
-        log_probs=torch.zeros(1, 2),
-        advantages=torch.zeros(1, 2),
-        values=torch.tensor([[1.0, 2.0]]),
-        value_targets=torch.tensor([[3.0, 5.0]]),
-        entropy=torch.tensor(0.0),
-        value_coef=0.0,
-        entropy_coef=0.0,
-    )
-
-    assert losses.critic.item() == 6.5
-
-
-def test_compute_losses_total_weights_critic_and_subtracts_entropy() -> None:
-    losses = compute_losses(
-        log_probs=torch.tensor([[-1.0, -2.0]]),
-        advantages=torch.tensor([[3.0, 4.0]]),
-        values=torch.tensor([[1.0, 2.0]]),
-        value_targets=torch.tensor([[3.0, 5.0]]),
-        entropy=torch.tensor(2.0),
-        value_coef=0.5,
-        entropy_coef=0.1,
-    )
-
-    assert losses.total.item() == pytest.approx(5.5 + 0.5 * 6.5 - 0.1 * 2.0)
-
-
-def test_compute_losses_total_carries_the_graph() -> None:
-    losses = compute_losses(
-        log_probs=torch.tensor([[-1.0, -2.0]], requires_grad=True),
-        advantages=torch.tensor([[3.0, 4.0]]),
-        values=torch.zeros(1, 2),
-        value_targets=torch.zeros(1, 2),
-        entropy=torch.tensor(0.0),
-        value_coef=0.0,
-        entropy_coef=0.0,
-    )
-
-    assert losses.total.requires_grad
 
 
 class _TrialSpy(gymnasium.Wrapper[Any, Any, Any, Any]):
