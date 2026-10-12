@@ -121,9 +121,9 @@ exclude = [
 ]
 
 # torch (Tensor.backward) and gymnasium (Wrapper.step/close) ship untyped methods,
-# so relax only this one strict sub-flag for the training loops; every other strict
-# check still applies to them.
+# so relax only this one strict sub-flag for the training and evaluation loops; every
+# other strict check still applies to them.
 [[tool.mypy.overrides]]
-module = "mpn_rl.train.*"
+module = ["mpn_rl.train.*", "mpn_rl.evaluation.*"]
 disallow_untyped_calls = false
 

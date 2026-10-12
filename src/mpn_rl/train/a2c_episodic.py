@@ -11,11 +11,12 @@ import tqdm
 from mpn_rl.configs import A2CEpisodicConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, make_neurogym_a2c_env
+from mpn_rl.evaluation.actor_critic import NeurogymEvaluator
 from mpn_rl.experiment import ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
-from mpn_rl.train.a2c_common import NeurogymEvaluator, normalize_advantages
+from mpn_rl.train.a2c_common import normalize_advantages
 from mpn_rl.train.advantages import compute_monte_carlo_returns
 
 
