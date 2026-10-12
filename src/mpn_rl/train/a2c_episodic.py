@@ -16,8 +16,10 @@ from mpn_rl.experiment import ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import detach_recurrent_state
 from mpn_rl.seeding import seed_rngs
-from mpn_rl.train.a2c_common import normalize_advantages
-from mpn_rl.train.advantages import compute_monte_carlo_returns
+from mpn_rl.train.advantages import (
+    compute_monte_carlo_returns,
+    normalize_advantages,
+)
 
 
 class A2CTrainMetricRow(TrainMetricRow):

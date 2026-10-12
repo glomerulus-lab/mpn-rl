@@ -36,3 +36,9 @@ def compute_monte_carlo_returns(
         R = rewards[t] + gamma * R * (1 - dones[t])
         returns.insert(0, R)
     return returns
+
+
+def normalize_advantages(advantages: torch.Tensor) -> torch.Tensor:
+    if advantages.numel() <= 1:
+        return torch.zeros_like(advantages)
+    return (advantages - advantages.mean()) / (advantages.std() + 1e-8)

@@ -1,7 +1,11 @@
 import numpy as np
 import torch
 
-from mpn_rl.train.advantages import compute_gae, compute_monte_carlo_returns
+from mpn_rl.train.advantages import (
+    compute_gae,
+    compute_monte_carlo_returns,
+    normalize_advantages,
+)
 
 
 def test_lambda_one_is_monte_carlo_advantage() -> None:
@@ -116,3 +120,20 @@ def test_done_blocks_advantage_propagation() -> None:
     )
 
     assert torch.allclose(before[:2], after[:2])
+
+
+def test_normalize_advantages_is_zero_mean_unit_std() -> None:
+    adv = torch.tensor([1.0, 2.0, 3.0, 4.0, 10.0])
+    out = normalize_advantages(adv)
+    assert torch.allclose(out.mean(), torch.tensor(0.0), atol=1e-6)
+    assert torch.allclose(out.std(), torch.tensor(1.0), atol=1e-6)
+
+
+def test_normalize_advantages_constant_maps_to_zero() -> None:
+    adv = torch.full((5,), 3.0)
+    out = normalize_advantages(adv)
+    assert torch.allclose(out, torch.zeros_like(out))
+
+
+def test_normalize_advantages_single_element_maps_to_zero() -> None:
+    assert torch.allclose(normalize_advantages(torch.tensor([3.0])), torch.zeros(1))
