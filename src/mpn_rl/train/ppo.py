@@ -1,6 +1,6 @@
 import sys
 from collections import deque
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import gymnasium
 import numpy as np
@@ -11,13 +11,11 @@ import tqdm
 from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, is_atari, make_a2c_env, make_neurogym_a2c_env
-from mpn_rl.experiment import ExperimentManager
+from mpn_rl.experiment import ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import RecurrentState
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.a2c_common import (
-    A2CLosses,
-    A2CTrainMetricRow,
     AtariEvaluator,
     NeurogymEvaluator,
     normalize_advantages,
@@ -26,20 +24,42 @@ from mpn_rl.train.advantages import compute_gae
 from mpn_rl.train.rollout import Rollout, collect_rollout, replay_rollout
 
 
+class PPOTrainMetricRow(TrainMetricRow):
+    frame: int
+    episode: int
+    loss: float
+    critic_loss: float
+    approx_kl: float
+    ep_reward: float
+    length: int
+
+
+class PPOUpdate(NamedTuple):
+    actor: torch.Tensor
+    critic: torch.Tensor
+    total: torch.Tensor
+    approx_kl: torch.Tensor
+
+
 def compute_losses(
     *,
     log_probs: torch.Tensor,
+    old_log_probs: torch.Tensor,
     advantages: torch.Tensor,
     values: torch.Tensor,
     value_targets: torch.Tensor,
     entropy: torch.Tensor,
     value_coef: float,
     entropy_coef: float,
-) -> A2CLosses:
-    actor_loss = -(log_probs * advantages).mean()
+) -> PPOUpdate:
+    logratio = log_probs - old_log_probs
+    ratio = logratio.exp()
+    actor_loss = -(ratio * advantages).mean()
     critic_loss = F.mse_loss(values, value_targets)
     total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
-    return A2CLosses(actor_loss, critic_loss, total_loss)
+    with torch.no_grad():
+        approx_kl = ((ratio - 1) - logratio).mean()
+    return PPOUpdate(actor_loss, critic_loss, total_loss, approx_kl)
 
 
 class PPOTrainer:
@@ -165,11 +185,12 @@ class PPOTrainer:
                 )
 
                 self.exp_manager.append_metrics(
-                    A2CTrainMetricRow(
+                    PPOTrainMetricRow(
                         frame=frame,
                         episode=self.episode,
                         loss=losses.actor.item(),
                         critic_loss=losses.critic.item(),
+                        approx_kl=losses.approx_kl.item(),
                         ep_reward=avg_ep_reward,
                         length=self.last_length,
                     ),
@@ -234,7 +255,7 @@ class PPOTrainer:
             self.last_length = stat.length
         return rollout
 
-    def _update_from_rollout(self, rollout: Rollout) -> A2CLosses:
+    def _update_from_rollout(self, rollout: Rollout) -> PPOUpdate:
         with torch.no_grad():
             _, next_value, _ = self.model(self.obs, self.state)
 
@@ -253,6 +274,7 @@ class PPOTrainer:
 
         losses = compute_losses(
             log_probs=replay.log_probs,
+            old_log_probs=rollout.log_probs,
             advantages=advantages,
             values=replay.values,
             value_targets=targets,
