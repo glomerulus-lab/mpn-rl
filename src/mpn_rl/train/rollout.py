@@ -24,6 +24,12 @@ class Rollout(NamedTuple):
     entropies: torch.Tensor
 
 
+class Replay(NamedTuple):
+    log_probs: torch.Tensor
+    entropies: torch.Tensor
+    values: torch.Tensor
+
+
 class RolloutBuffer:
     def __init__(self, *, initial_state: RecurrentState) -> None:
         self.initial_state = initial_state
@@ -120,3 +126,23 @@ def collect_rollout(
         obs = torch.as_tensor(next_obs, dtype=torch.float32, device=device)
         state = reset_recurrent_state(next_state, done)
     return buffer.stack(), obs, state, episode_stats
+
+
+def replay_rollout(*, model: ActorCriticNet, rollout: Rollout) -> Replay:
+    log_probs: list[torch.Tensor] = []
+    entropies: list[torch.Tensor] = []
+    values: list[torch.Tensor] = []
+    state = rollout.initial_state
+    num_steps, *_ = rollout.obs.shape
+    for t in range(num_steps):
+        dist, value, next_state = model(rollout.obs[t], state)
+        cat = torch.distributions.Categorical(probs=dist)
+        log_probs.append(cat.log_prob(rollout.actions[t]))
+        entropies.append(cat.entropy())
+        values.append(value.squeeze(-1))
+        state = reset_recurrent_state(next_state, rollout.dones[t])
+    return Replay(
+        log_probs=torch.stack(log_probs),
+        entropies=torch.stack(entropies),
+        values=torch.stack(values),
+    )

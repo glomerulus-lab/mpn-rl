@@ -3,11 +3,12 @@ from typing import Any, Callable
 import gymnasium
 import numpy as np
 import numpy.typing as npt
+import pytest
 import torch
 from gymnasium.wrappers import RecordEpisodeStatistics  # type: ignore[attr-defined]
 
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.train.rollout import EpisodeStat, collect_rollout
+from mpn_rl.train.rollout import EpisodeStat, collect_rollout, replay_rollout
 
 
 class ScriptedEnv(gymnasium.Env[npt.NDArray[np.float32], np.int64]):
@@ -236,3 +237,82 @@ def test_collect_rollout_initial_state_is_the_state_entering_the_rollout() -> No
 
     assert isinstance(rollout.initial_state, torch.Tensor)
     assert torch.equal(rollout.initial_state, torch.ones(1, 2, 8))
+
+
+@pytest.mark.parametrize("model_type", ["rnn", "lstm", "mpn"])
+def test_replay_rollout_reproduces_collection_exactly(model_type: str) -> None:
+    envs = make_envs(
+        [[1.0, 2.0], [3.0, 4.0, 5.0]],
+        [[10.0, 11.0, 12.0, 13.0]],
+    )
+    obs, _ = envs.reset(seed=0)
+    model = make_model(envs, model_type=model_type)
+    with torch.no_grad():
+        _, _, state = model(torch.as_tensor(obs, dtype=torch.float32), None)
+
+    rollout, _, _, _ = collect_rollout(
+        model=model,
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=state,
+        num_steps=2,
+        device=torch.device("cpu"),
+    )
+    assert torch.equal(rollout.dones, torch.tensor([[1.0, 0.0], [0.0, 0.0]]))
+
+    replay = replay_rollout(model=model, rollout=rollout)
+
+    assert torch.equal(replay.log_probs, rollout.log_probs)
+    assert torch.equal(replay.entropies, rollout.entropies)
+    assert torch.equal(replay.values, rollout.values)
+
+
+def test_replay_rollout_evaluates_under_current_parameters() -> None:
+    envs = make_envs(
+        [[1.0, 2.0], [3.0, 4.0, 5.0]],
+        [[10.0, 11.0, 12.0, 13.0]],
+    )
+    obs, _ = envs.reset(seed=0)
+    model = make_model(envs)
+
+    rollout, _, _, _ = collect_rollout(
+        model=model,
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=None,
+        num_steps=2,
+        device=torch.device("cpu"),
+    )
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.zero_()
+
+    replay = replay_rollout(model=model, rollout=rollout)
+
+    assert not torch.equal(replay.log_probs, rollout.log_probs)
+    assert not torch.equal(replay.entropies, rollout.entropies)
+    assert not torch.equal(replay.values, rollout.values)
+
+
+def test_replay_rollout_tensors_carry_the_graph() -> None:
+    envs = make_envs(
+        [[1.0, 2.0], [3.0, 4.0, 5.0]],
+        [[10.0, 11.0, 12.0, 13.0]],
+    )
+    obs, _ = envs.reset(seed=0)
+    model = make_model(envs)
+
+    rollout, _, _, _ = collect_rollout(
+        model=model,
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=None,
+        num_steps=2,
+        device=torch.device("cpu"),
+    )
+
+    replay = replay_rollout(model=model, rollout=rollout)
+
+    assert replay.log_probs.requires_grad
+    assert replay.entropies.requires_grad
+    assert replay.values.requires_grad
