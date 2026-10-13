@@ -24,7 +24,9 @@ class EvalConfig:
     ] = Path("experiments")
     num_eval_episodes: Annotated[
         int | None,
-        tyro.conf.arg(help="a2c: episodes to roll out (default: the config's value)"),
+        tyro.conf.arg(
+            help="actor-critic: episodes to roll out (default: the config's value)"
+        ),
     ] = None
     num_eval_sequences: Annotated[
         int | None,
@@ -60,15 +62,16 @@ def evaluate(args: EvalConfig):
     if algorithm == "supervised":
         if args.num_eval_episodes is not None:
             raise ValueError(
-                f"--num-eval-episodes applies to a2c, but {args.experiment_name} "
-                "is a supervised experiment (use --num-eval-sequences)"
+                f"--num-eval-episodes applies to actor-critic algorithms, but "
+                f"{args.experiment_name} is a supervised experiment "
+                "(use --num-eval-sequences)"
             )
         _eval_supervised(args, config, model, device)
-    elif algorithm.startswith("a2c"):
+    elif algorithm in ("a2c-episodic", "a2c-vectorized", "ppo"):
         if args.num_eval_sequences is not None:
             raise ValueError(
                 f"--num-eval-sequences applies to supervised, but "
-                f"{args.experiment_name} is an a2c experiment "
+                f"{args.experiment_name} is an actor-critic experiment "
                 "(use --num-eval-episodes)"
             )
         _eval_actorcritic(args, config, model, device)
