@@ -191,3 +191,47 @@ def test_input_noise_rejected_for_ppo() -> None:
 
 def test_input_noise_accepted_for_a2c_episodic() -> None:
     TrainConfig(algorithm=A2CEpisodicConfig(), input_noise_scale=0.1)
+
+
+def test_from_a2c_vectorized_config_carries_the_shared_fields() -> None:
+    ppo = PPOConfig.from_a2c_vectorized_config(
+        A2CVectorizedConfig(
+            num_envs=4,
+            num_steps=32,
+            total_frames=2048,
+            gamma=0.9,
+            gae_lambda=0.8,
+            entropy_coef=0.02,
+            value_coef=0.25,
+            normalize_advantages=True,
+            eval_max_episode_steps=200,
+            eval_every_n_iters=5,
+            num_eval_episodes=3,
+            best_model_eval_window=7,
+        )
+    )
+
+    assert ppo.num_envs == 4
+    assert ppo.num_steps == 32
+    assert ppo.total_frames == 2048
+    assert ppo.gamma == 0.9
+    assert ppo.gae_lambda == 0.8
+    assert ppo.entropy_coef == 0.02
+    assert ppo.value_coef == 0.25
+    assert ppo.normalize_advantages is True
+    assert ppo.eval_max_episode_steps == 200
+    assert ppo.eval_every_n_iters == 5
+    assert ppo.num_eval_episodes == 3
+    assert ppo.best_model_eval_window == 7
+
+
+def test_from_a2c_vectorized_config_selects_the_ppo_algorithm() -> None:
+    ppo = PPOConfig.from_a2c_vectorized_config(A2CVectorizedConfig())
+
+    assert ppo.algorithm == "ppo"
+
+
+def test_from_a2c_vectorized_config_takes_one_update_epoch() -> None:
+    ppo = PPOConfig.from_a2c_vectorized_config(A2CVectorizedConfig())
+
+    assert ppo.update_epochs == 1

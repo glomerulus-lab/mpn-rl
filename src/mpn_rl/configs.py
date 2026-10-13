@@ -184,6 +184,19 @@ class A2CVectorizedConfig(AlgorithmConfig):
 class PPOConfig(A2CVectorizedConfig):
     algorithm: Literal["ppo"] = "ppo"  # type: ignore[assignment]
 
+    update_epochs: Annotated[
+        int,
+        tyro.conf.arg(help="Passes over each collected rollout"),
+        Field(ge=1),
+    ] = 1
+
+    @classmethod
+    def from_a2c_vectorized_config(cls, config: A2CVectorizedConfig) -> "PPOConfig":
+        return cls(
+            **config.model_dump(exclude={"algorithm"}),
+            update_epochs=1,
+        )
+
 
 class SupervisedConfig(AlgorithmConfig):
     algorithm: Literal["supervised"] = "supervised"

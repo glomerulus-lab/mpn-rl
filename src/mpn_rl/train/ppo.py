@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 import tqdm
 
-from mpn_rl.configs import A2CVectorizedConfig, TrainConfig
+from mpn_rl.configs import A2CVectorizedConfig, PPOConfig, TrainConfig
 from mpn_rl.device import get_device
 from mpn_rl.envs import TrialEndWrapper, is_atari, make_a2c_env, make_neurogym_a2c_env
 from mpn_rl.evaluation.actor_critic import AtariEvaluator, NeurogymEvaluator
@@ -62,8 +62,8 @@ class PPOTrainer:
     """Train on NeuroGym envs with vectorized, fixed-horizon A2C + GAE.
 
     Steps num_envs parallel envs, collecting num_steps-long rollouts that straddle
-    episode boundaries (per-env hidden state reset via done-masking), and does one
-    A2C update per rollout. Supports rnn, lstm, mpn, mpn-frozen.
+    episode boundaries (per-env hidden state reset via done-masking). Supports
+    rnn, lstm, mpn, mpn-frozen.
     """
 
     def __init__(
@@ -76,7 +76,11 @@ class PPOTrainer:
         self.exp_manager = exp_manager
         self.env_kwargs = env_kwargs
         assert isinstance(args.algorithm, A2CVectorizedConfig)
-        self.algorithm = args.algorithm
+        self.algorithm = (
+            args.algorithm
+            if isinstance(args.algorithm, PPOConfig)
+            else PPOConfig.from_a2c_vectorized_config(args.algorithm)
+        )
         seed_rngs(args.seed)
         torch.set_num_threads(1)
         self.device = get_device(args.device)
@@ -158,7 +162,7 @@ class PPOTrainer:
 
     def train(self) -> None:
         self.exp_manager.log_training_start(
-            f"Training with {self.algorithm.algorithm} + GAE"
+            f"Training with {self.args.algorithm.algorithm} + GAE"
         )
 
         pbar = tqdm.tqdm(
@@ -266,23 +270,24 @@ class PPOTrainer:
         if self.algorithm.normalize_advantages:
             advantages = normalize_advantages(advantages)
 
-        replay = replay_rollout(model=self.model, rollout=rollout)
+        for _ in range(self.algorithm.update_epochs):
+            replay = replay_rollout(model=self.model, rollout=rollout)
 
-        losses = compute_losses(
-            log_probs=replay.log_probs,
-            old_log_probs=rollout.log_probs,
-            advantages=advantages,
-            values=replay.values,
-            value_targets=targets,
-            entropy=replay.entropies.mean(),
-            value_coef=self.algorithm.value_coef,
-            entropy_coef=self.algorithm.entropy_coef,
-        )
+            losses = compute_losses(
+                log_probs=replay.log_probs,
+                old_log_probs=rollout.log_probs,
+                advantages=advantages,
+                values=replay.values,
+                value_targets=targets,
+                entropy=replay.entropies.mean(),
+                value_coef=self.algorithm.value_coef,
+                entropy_coef=self.algorithm.entropy_coef,
+            )
 
-        self.optimizer.zero_grad()
-        losses.total.backward()
-        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
-        self.optimizer.step()
+            self.optimizer.zero_grad()
+            losses.total.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
+            self.optimizer.step()
 
         return losses
 
