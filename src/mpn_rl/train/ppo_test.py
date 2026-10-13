@@ -7,16 +7,19 @@ from mpn_rl.train.a2c_episodic import compute_losses as compute_a2c_losses
 from mpn_rl.train.ppo import compute_losses
 
 
-def test_compute_losses_actor_weights_advantages_by_the_importance_ratio() -> None:
+def test_compute_losses_actor_weights_advantages_by_the_ratio_inside_the_band() -> None:
     losses = compute_losses(
-        log_probs=torch.zeros(1, 2),
-        old_log_probs=torch.tensor([[-math.log(2.0), -math.log(4.0)]]),
+        log_probs=torch.tensor([[math.log(0.5), math.log(0.8)]]),
+        old_log_probs=torch.tensor([[math.log(0.25), math.log(0.2)]]),
         advantages=torch.tensor([[3.0, 5.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=10.0,
+        value_clip_coef=None,
     )
 
     assert losses.actor.item() == pytest.approx(-(2.0 * 3.0 + 4.0 * 5.0) / 2)
@@ -28,10 +31,13 @@ def test_compute_losses_critic_is_mean_squared_error_against_targets() -> None:
         old_log_probs=torch.zeros(1, 2),
         advantages=torch.zeros(1, 2),
         values=torch.tensor([[1.0, 2.0]]),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.tensor([[3.0, 5.0]]),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert losses.critic.item() == 6.5
@@ -43,10 +49,13 @@ def test_compute_losses_total_weights_critic_and_subtracts_entropy() -> None:
         old_log_probs=torch.tensor([[-1.0, -2.0]]),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.tensor([[1.0, 2.0]]),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.tensor([[3.0, 5.0]]),
         entropy=torch.tensor(2.0),
         value_coef=0.5,
         entropy_coef=0.1,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert losses.total.item() == pytest.approx(-3.5 + 0.5 * 6.5 - 0.1 * 2.0)
@@ -58,10 +67,13 @@ def test_compute_losses_total_carries_the_graph() -> None:
         old_log_probs=torch.tensor([[-1.0, -2.0]]),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert losses.total.requires_grad
@@ -73,10 +85,13 @@ def test_compute_losses_approx_kl_is_zero_when_the_policy_has_not_moved() -> Non
         old_log_probs=torch.tensor([[-1.0, -2.0]]),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert losses.approx_kl.item() == 0.0
@@ -84,14 +99,17 @@ def test_compute_losses_approx_kl_is_zero_when_the_policy_has_not_moved() -> Non
 
 def test_compute_losses_approx_kl_is_positive_once_the_policy_moves() -> None:
     losses = compute_losses(
-        log_probs=torch.zeros(1, 2),
-        old_log_probs=torch.tensor([[-math.log(2.0), -math.log(2.0)]]),
+        log_probs=torch.tensor([[math.log(0.5), math.log(0.5)]]),
+        old_log_probs=torch.tensor([[math.log(0.25), math.log(0.25)]]),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert losses.approx_kl.item() == pytest.approx(1.0 - math.log(2.0))
@@ -103,10 +121,13 @@ def test_compute_losses_approx_kl_carries_no_graph() -> None:
         old_log_probs=torch.tensor([[-1.0, -2.0]]),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
 
     assert not losses.approx_kl.requires_grad
@@ -121,10 +142,13 @@ def test_compute_losses_actor_gradient_matches_the_a2c_loss_at_ratio_one() -> No
         old_log_probs=ppo_log_probs.detach().clone(),
         advantages=torch.tensor([[3.0, 4.0]]),
         values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
         value_targets=torch.zeros(1, 2),
         entropy=torch.tensor(0.0),
         value_coef=0.0,
         entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
     )
     a2c = compute_a2c_losses(
         log_probs=a2c_log_probs,
@@ -139,3 +163,378 @@ def test_compute_losses_actor_gradient_matches_the_a2c_loss_at_ratio_one() -> No
     (ppo_grad,) = torch.autograd.grad(ppo.total, ppo_log_probs)
     (a2c_grad,) = torch.autograd.grad(a2c.total, a2c_log_probs)
     assert torch.equal(ppo_grad, a2c_grad)
+
+
+def test_compute_losses_actor_gradient_stops_if_a_good_action_got_too_likely() -> None:
+    log_probs = torch.tensor([[math.log(0.111)]], requires_grad=True)
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[3.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+    (grad,) = torch.autograd.grad(losses.actor, log_probs)
+
+    assert grad.item() == 0.0
+
+
+def test_compute_losses_actor_gradient_stops_if_a_bad_action_got_too_unlikely() -> None:
+    log_probs = torch.tensor([[math.log(0.089)]], requires_grad=True)
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[-4.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+    (grad,) = torch.autograd.grad(losses.actor, log_probs)
+
+    assert grad.item() == 0.0
+
+
+def test_compute_losses_actor_clips_a_positive_advantage_at_the_upper_bound() -> None:
+    log_probs = torch.tensor([[math.log(0.111)]])
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[3.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+
+    assert losses.actor.item() == pytest.approx(-3.0 * 1.1)
+
+
+def test_compute_losses_actor_clips_a_negative_advantage_at_the_lower_bound() -> None:
+    log_probs = torch.tensor([[math.log(0.089)]])
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[-4.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+
+    assert losses.actor.item() == pytest.approx(4.0 * 0.9)
+
+
+def test_compute_losses_actor_gradient_flows_if_a_good_action_got_less_likely() -> None:
+    log_probs = torch.tensor([[math.log(0.089)]], requires_grad=True)
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[3.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+    (grad,) = torch.autograd.grad(losses.actor, log_probs)
+
+    assert grad.item() == pytest.approx(-3.0 * 0.89)
+
+
+def test_compute_losses_actor_gradient_flows_if_a_bad_action_got_more_likely() -> None:
+    log_probs = torch.tensor([[math.log(0.111)]], requires_grad=True)
+    old_log_probs = torch.tensor([[math.log(0.1)]])
+    advantages = torch.tensor([[-4.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        values=torch.zeros(1, 1),
+        old_values=torch.zeros(1, 1),
+        value_targets=torch.zeros(1, 1),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+    (grad,) = torch.autograd.grad(losses.actor, log_probs)
+
+    assert grad.item() == pytest.approx(4.0 * 1.11)
+
+
+def test_compute_losses_policy_clipfrac_is_zero_when_the_policy_has_not_moved() -> None:
+    log_probs = torch.tensor([[-1.0, -2.0]])
+    old_log_probs = torch.tensor([[-1.0, -2.0]])
+    policy_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=torch.tensor([[3.0, 4.0]]),
+        values=torch.zeros(1, 2),
+        old_values=torch.zeros(1, 2),
+        value_targets=torch.zeros(1, 2),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+
+    assert losses.policy_clipfrac.item() == 0.0
+
+
+def test_compute_losses_policy_clipfrac_is_the_fraction_outside_the_band() -> None:
+    log_probs = torch.tensor(
+        [[math.log(0.121), math.log(0.079), math.log(0.119), math.log(0.1)]]
+    )
+    old_log_probs = torch.full((1, 4), math.log(0.1))
+    policy_clip_coef = 0.2
+
+    losses = compute_losses(
+        log_probs=log_probs,
+        old_log_probs=old_log_probs,
+        advantages=torch.ones(1, 4),
+        values=torch.zeros(1, 4),
+        old_values=torch.zeros(1, 4),
+        value_targets=torch.zeros(1, 4),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=policy_clip_coef,
+        value_clip_coef=None,
+    )
+
+    assert losses.policy_clipfrac.item() == 0.5
+
+
+def test_compute_losses_critic_is_mean_squared_error_inside_the_band() -> None:
+    values = torch.tensor([[1.09, 2.09]])
+    old_values = torch.tensor([[1.0, 2.0]])
+    value_targets = torch.tensor([[3.0, 5.0]])
+    value_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 2),
+        old_log_probs=torch.zeros(1, 2),
+        advantages=torch.zeros(1, 2),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+
+    assert losses.critic.item() == pytest.approx(
+        ((1.09 - 3.0) ** 2 + (2.09 - 5.0) ** 2) / 2
+    )
+
+
+def test_compute_losses_critic_gradient_is_zero_past_the_band_toward_target() -> None:
+    values = torch.tensor([[0.11]], requires_grad=True)
+    old_values = torch.tensor([[0.0]])
+    value_targets = torch.tensor([[1.0]])
+    value_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 1),
+        old_log_probs=torch.zeros(1, 1),
+        advantages=torch.zeros(1, 1),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+    (grad,) = torch.autograd.grad(losses.critic, values)
+
+    assert grad.item() == 0.0
+
+
+def test_compute_losses_critic_gradient_flows_if_it_raised_an_overestimate() -> None:
+    values = torch.tensor([[0.11]], requires_grad=True)
+    old_values = torch.tensor([[0.0]])
+    value_targets = torch.tensor([[-1.0]])
+    value_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 1),
+        old_log_probs=torch.zeros(1, 1),
+        advantages=torch.zeros(1, 1),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+    (grad,) = torch.autograd.grad(losses.critic, values)
+
+    assert grad.item() == pytest.approx(2.0 * (0.11 - -1.0))
+
+
+def test_compute_losses_critic_gradient_flows_if_it_lowered_an_underestimate() -> None:
+    values = torch.tensor([[0.89]], requires_grad=True)
+    old_values = torch.tensor([[1.0]])
+    value_targets = torch.tensor([[3.0]])
+    value_clip_coef = 0.1
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 1),
+        old_log_probs=torch.zeros(1, 1),
+        advantages=torch.zeros(1, 1),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+    (grad,) = torch.autograd.grad(losses.critic, values)
+
+    assert grad.item() == pytest.approx(2.0 * (0.89 - 3.0))
+
+
+def test_compute_losses_critic_clips_an_upward_move_at_the_upper_bound() -> None:
+    values = torch.tensor([[1.21]])
+    old_values = torch.tensor([[1.0]])
+    value_targets = torch.tensor([[3.0]])
+    value_clip_coef = 0.2
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 1),
+        old_log_probs=torch.zeros(1, 1),
+        advantages=torch.zeros(1, 1),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+
+    assert losses.critic.item() == pytest.approx((1.2 - 3.0) ** 2)
+
+
+def test_compute_losses_critic_clips_a_downward_move_at_the_lower_bound() -> None:
+    values = torch.tensor([[0.79]])
+    old_values = torch.tensor([[1.0]])
+    value_targets = torch.tensor([[-1.0]])
+    value_clip_coef = 0.2
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 1),
+        old_log_probs=torch.zeros(1, 1),
+        advantages=torch.zeros(1, 1),
+        values=values,
+        old_values=old_values,
+        value_targets=value_targets,
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+
+    assert losses.critic.item() == pytest.approx((0.8 - -1.0) ** 2)
+
+
+def test_compute_losses_value_clipfrac_is_zero_when_value_clipping_is_off() -> None:
+    values = torch.tensor([[5.0, -5.0]])
+    old_values = torch.tensor([[0.0, 0.0]])
+    value_clip_coef = None
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 2),
+        old_log_probs=torch.zeros(1, 2),
+        advantages=torch.zeros(1, 2),
+        values=values,
+        old_values=old_values,
+        value_targets=torch.zeros(1, 2),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+
+    assert losses.value_clipfrac.item() == 0.0
+
+
+def test_compute_losses_value_clipfrac_is_the_fraction_outside_the_band() -> None:
+    values = torch.tensor([[1.21, 0.79, 1.19, 1.0]])
+    old_values = torch.tensor([[1.0, 1.0, 1.0, 1.0]])
+    value_clip_coef = 0.2
+
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 4),
+        old_log_probs=torch.zeros(1, 4),
+        advantages=torch.zeros(1, 4),
+        values=values,
+        old_values=old_values,
+        value_targets=torch.zeros(1, 4),
+        entropy=torch.tensor(0.0),
+        value_coef=0.0,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=value_clip_coef,
+    )
+
+    assert losses.value_clipfrac.item() == 0.5

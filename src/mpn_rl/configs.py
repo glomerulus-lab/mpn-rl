@@ -189,6 +189,24 @@ class PPOConfig(A2CVectorizedConfig):
         tyro.conf.arg(help="Passes over each collected rollout"),
         Field(ge=1),
     ] = 1
+    policy_clip_coef: Annotated[
+        float,
+        tyro.conf.arg(help="Half-width of the band the importance ratio is held to"),
+        Field(gt=0),
+    ] = 0.1
+    # Value-function clipping bounds how far the critic may move per update. cleanrl
+    # defaults it on; ablations have not found it to help -- Engstrom et al. 2020
+    # ("Implementation Matters in Deep Policy Gradients", ICLR) and Andrychowicz et al.
+    # 2021 ("What Matters in On-Policy Reinforcement Learning?", ICLR) both report no
+    # benefit -- and cleanrl reuses its policy clip for it, equating a bound on a
+    # probability ratio with one in return units.
+    value_clip_coef: Annotated[
+        float | None,
+        tyro.conf.arg(
+            help="Bound on the critic's per-update change (None = unbounded)"
+        ),
+        Field(gt=0),
+    ] = None
 
     @classmethod
     def from_a2c_vectorized_config(cls, config: A2CVectorizedConfig) -> "PPOConfig":

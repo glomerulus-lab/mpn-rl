@@ -26,6 +26,8 @@ class PPOTrainMetricRow(TrainMetricRow):
     loss: float
     critic_loss: float
     approx_kl: float
+    policy_clipfrac: float
+    value_clipfrac: float
     ep_reward: float
     length: int
 
@@ -35,6 +37,8 @@ class PPOUpdate(NamedTuple):
     critic: torch.Tensor
     total: torch.Tensor
     approx_kl: torch.Tensor
+    policy_clipfrac: torch.Tensor
+    value_clipfrac: torch.Tensor
 
 
 def compute_losses(
@@ -43,19 +47,47 @@ def compute_losses(
     old_log_probs: torch.Tensor,
     advantages: torch.Tensor,
     values: torch.Tensor,
+    old_values: torch.Tensor,
     value_targets: torch.Tensor,
     entropy: torch.Tensor,
     value_coef: float,
     entropy_coef: float,
+    policy_clip_coef: float,
+    value_clip_coef: float | None,
 ) -> PPOUpdate:
     logratio = log_probs - old_log_probs
     ratio = logratio.exp()
-    actor_loss = -(ratio * advantages).mean()
-    critic_loss = F.mse_loss(values, value_targets)
+    unclipped_actor_loss = -advantages * ratio
+    clipped_actor_loss = -advantages * ratio.clamp(
+        1 - policy_clip_coef, 1 + policy_clip_coef
+    )
+    actor_loss = torch.max(unclipped_actor_loss, clipped_actor_loss).mean()
+    if value_clip_coef is None:
+        critic_loss = F.mse_loss(values, value_targets)
+    else:
+        clipped_values = old_values + (values - old_values).clamp(
+            -value_clip_coef, value_clip_coef
+        )
+        unclipped_critic_loss = (values - value_targets) ** 2
+        clipped_critic_loss = (clipped_values - value_targets) ** 2
+        critic_loss = torch.max(unclipped_critic_loss, clipped_critic_loss).mean()
     total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
     with torch.no_grad():
         approx_kl = ((ratio - 1) - logratio).mean()
-    return PPOUpdate(actor_loss, critic_loss, total_loss, approx_kl)
+        policy_clipfrac = ((ratio - 1.0).abs() > policy_clip_coef).float().mean()
+        value_clipfrac = (
+            torch.zeros((), device=values.device)
+            if value_clip_coef is None
+            else ((values - old_values).abs() > value_clip_coef).float().mean()
+        )
+    return PPOUpdate(
+        actor_loss,
+        critic_loss,
+        total_loss,
+        approx_kl,
+        policy_clipfrac,
+        value_clipfrac,
+    )
 
 
 class PPOTrainer:
@@ -191,6 +223,8 @@ class PPOTrainer:
                         loss=losses.actor.item(),
                         critic_loss=losses.critic.item(),
                         approx_kl=losses.approx_kl.item(),
+                        policy_clipfrac=losses.policy_clipfrac.item(),
+                        value_clipfrac=losses.value_clipfrac.item(),
                         ep_reward=avg_ep_reward,
                         length=self.last_length,
                     ),
@@ -270,6 +304,8 @@ class PPOTrainer:
         if self.algorithm.normalize_advantages:
             advantages = normalize_advantages(advantages)
 
+        policy_clipfracs: list[torch.Tensor] = []
+        value_clipfracs: list[torch.Tensor] = []
         for _ in range(self.algorithm.update_epochs):
             replay = replay_rollout(model=self.model, rollout=rollout)
 
@@ -278,18 +314,26 @@ class PPOTrainer:
                 old_log_probs=rollout.log_probs,
                 advantages=advantages,
                 values=replay.values,
+                old_values=rollout.values,
                 value_targets=targets,
                 entropy=replay.entropies.mean(),
                 value_coef=self.algorithm.value_coef,
                 entropy_coef=self.algorithm.entropy_coef,
+                policy_clip_coef=self.algorithm.policy_clip_coef,
+                value_clip_coef=self.algorithm.value_clip_coef,
             )
+            policy_clipfracs.append(losses.policy_clipfrac)
+            value_clipfracs.append(losses.value_clipfrac)
 
             self.optimizer.zero_grad()
             losses.total.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
             self.optimizer.step()
 
-        return losses
+        return losses._replace(
+            policy_clipfrac=torch.stack(policy_clipfracs).mean(),
+            value_clipfrac=torch.stack(value_clipfracs).mean(),
+        )
 
 
 def train_ppo(
