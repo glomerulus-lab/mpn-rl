@@ -83,6 +83,41 @@ def detach_recurrent_state(state: RecurrentState) -> RecurrentState:
     return state.detach()
 
 
+@overload
+def select_recurrent_state_envs(state: None, env_indices: torch.Tensor) -> None: ...
+
+
+@overload
+def select_recurrent_state_envs(
+    state: torch.Tensor, env_indices: torch.Tensor
+) -> torch.Tensor: ...
+
+
+@overload
+def select_recurrent_state_envs(
+    state: tuple[torch.Tensor, torch.Tensor], env_indices: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]: ...
+
+
+@overload
+def select_recurrent_state_envs(
+    state: list[torch.Tensor], env_indices: torch.Tensor
+) -> list[torch.Tensor]: ...
+
+
+def select_recurrent_state_envs(
+    state: RecurrentState, env_indices: torch.Tensor
+) -> RecurrentState:
+    if state is None:
+        return None
+    if isinstance(state, tuple):
+        h, c = state
+        return h[:, env_indices], c[:, env_indices]
+    if isinstance(state, list):
+        return [m[env_indices] for m in state]
+    return state[:, env_indices]
+
+
 class RecurrentCore(nn.Module):
     """Optional input encoder (conv for images, fixed random projection for
     vectors) feeding an RNN / LSTM / MPN core.

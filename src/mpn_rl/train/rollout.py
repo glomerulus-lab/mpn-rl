@@ -5,7 +5,11 @@ import numpy as np
 import torch
 
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.nn.recurrent_core import RecurrentState, reset_recurrent_state
+from mpn_rl.nn.recurrent_core import (
+    RecurrentState,
+    reset_recurrent_state,
+    select_recurrent_state_envs,
+)
 
 
 class EpisodeStat(NamedTuple):
@@ -119,6 +123,18 @@ def collect_rollout(
         obs = torch.as_tensor(next_obs, dtype=torch.float32, device=device)
         state = reset_recurrent_state(next_state, done)
     return buffer.stack(), obs, state, episode_stats
+
+
+def select_rollout_envs(rollout: Rollout, env_indices: torch.Tensor) -> Rollout:
+    return Rollout(
+        initial_state=select_recurrent_state_envs(rollout.initial_state, env_indices),
+        obs=rollout.obs[:, env_indices],
+        actions=rollout.actions[:, env_indices],
+        log_probs=rollout.log_probs[:, env_indices],
+        values=rollout.values[:, env_indices],
+        rewards=rollout.rewards[:, env_indices],
+        dones=rollout.dones[:, env_indices],
+    )
 
 
 def replay_rollout(*, model: ActorCriticNet, rollout: Rollout) -> Replay:

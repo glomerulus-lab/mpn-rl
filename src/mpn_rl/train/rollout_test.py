@@ -8,7 +8,13 @@ import torch
 from gymnasium.wrappers import RecordEpisodeStatistics  # type: ignore[attr-defined]
 
 from mpn_rl.models.actor_critic import ActorCriticNet
-from mpn_rl.train.rollout import EpisodeStat, collect_rollout, replay_rollout
+from mpn_rl.train.rollout import (
+    EpisodeStat,
+    Rollout,
+    collect_rollout,
+    replay_rollout,
+    select_rollout_envs,
+)
 
 
 class ScriptedEnv(gymnasium.Env[npt.NDArray[np.float32], np.int64]):
@@ -312,3 +318,26 @@ def test_replay_rollout_tensors_carry_the_graph() -> None:
     assert replay.log_probs.requires_grad
     assert replay.entropies.requires_grad
     assert replay.values.requires_grad
+
+
+def test_select_rollout_envs_takes_from_every_field() -> None:
+    rollout = Rollout(
+        initial_state=torch.tensor([[[51.0], [52.0], [53.0]]]),
+        obs=torch.tensor([[[1.0], [2.0], [3.0]], [[4.0], [5.0], [6.0]]]),
+        actions=torch.tensor([[11, 12, 13], [14, 15, 16]]),
+        log_probs=torch.tensor([[21.0, 22.0, 23.0], [24.0, 25.0, 26.0]]),
+        values=torch.tensor([[31.0, 32.0, 33.0], [34.0, 35.0, 36.0]]),
+        rewards=torch.tensor([[41.0, 42.0, 43.0], [44.0, 45.0, 46.0]]),
+        dones=torch.tensor([[0.0, 1.0, 0.0], [0.0, 0.0, 0.0]]),
+    )
+
+    subset = select_rollout_envs(rollout, torch.tensor([2, 1]))
+
+    assert isinstance(subset.initial_state, torch.Tensor)
+    assert torch.equal(subset.initial_state, torch.tensor([[[53.0], [52.0]]]))
+    assert torch.equal(subset.obs, torch.tensor([[[3.0], [2.0]], [[6.0], [5.0]]]))
+    assert torch.equal(subset.actions, torch.tensor([[13, 12], [16, 15]]))
+    assert torch.equal(subset.log_probs, torch.tensor([[23.0, 22.0], [26.0, 25.0]]))
+    assert torch.equal(subset.values, torch.tensor([[33.0, 32.0], [36.0, 35.0]]))
+    assert torch.equal(subset.rewards, torch.tensor([[43.0, 42.0], [46.0, 45.0]]))
+    assert torch.equal(subset.dones, torch.tensor([[0.0, 1.0], [0.0, 0.0]]))

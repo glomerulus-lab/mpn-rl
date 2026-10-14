@@ -17,7 +17,12 @@ from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import RecurrentState
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.advantages import compute_gae, normalize_advantages
-from mpn_rl.train.rollout import Rollout, collect_rollout, replay_rollout
+from mpn_rl.train.rollout import (
+    Rollout,
+    collect_rollout,
+    replay_rollout,
+    select_rollout_envs,
+)
 
 
 class PPOTrainMetricRow(TrainMetricRow):
@@ -143,6 +148,11 @@ class PPOTrainer:
         assert isinstance(self.envs.single_action_space, gymnasium.spaces.Discrete)
         obs_shape = self.envs.single_observation_space.shape
         action_dim = int(self.envs.single_action_space.n)
+
+        self.minibatch_rng = torch.Generator().manual_seed(args.seed)
+        self.envs_per_minibatch = (
+            self.algorithm.num_envs // self.algorithm.num_minibatches
+        )
 
         self.num_steps = self.algorithm.num_steps
         self.batch = self.algorithm.num_envs * self.num_steps
@@ -301,34 +311,45 @@ class PPOTrainer:
             self.algorithm.gamma,
             self.algorithm.gae_lambda,
         )
-        if self.algorithm.normalize_advantages:
-            advantages = normalize_advantages(advantages)
-
         policy_clipfracs: list[torch.Tensor] = []
         value_clipfracs: list[torch.Tensor] = []
         for _ in range(self.algorithm.update_epochs):
-            replay = replay_rollout(model=self.model, rollout=rollout)
-
-            losses = compute_losses(
-                log_probs=replay.log_probs,
-                old_log_probs=rollout.log_probs,
-                advantages=advantages,
-                values=replay.values,
-                old_values=rollout.values,
-                value_targets=targets,
-                entropy=replay.entropies.mean(),
-                value_coef=self.algorithm.value_coef,
-                entropy_coef=self.algorithm.entropy_coef,
-                policy_clip_coef=self.algorithm.policy_clip_coef,
-                value_clip_coef=self.algorithm.value_clip_coef,
+            shuffled_env_indices = torch.randperm(
+                self.algorithm.num_envs, generator=self.minibatch_rng
             )
-            policy_clipfracs.append(losses.policy_clipfrac)
-            value_clipfracs.append(losses.value_clipfrac)
+            for start in range(0, self.algorithm.num_envs, self.envs_per_minibatch):
+                env_indices = shuffled_env_indices[
+                    start : start + self.envs_per_minibatch
+                ]
+                minibatch_rollout = select_rollout_envs(rollout, env_indices)
+                minibatch_advantages = advantages[:, env_indices]
+                if self.algorithm.normalize_advantages:
+                    minibatch_advantages = normalize_advantages(minibatch_advantages)
 
-            self.optimizer.zero_grad()
-            losses.total.backward()
-            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.args.grad_clip)
-            self.optimizer.step()
+                replay = replay_rollout(model=self.model, rollout=minibatch_rollout)
+
+                losses = compute_losses(
+                    log_probs=replay.log_probs,
+                    old_log_probs=minibatch_rollout.log_probs,
+                    advantages=minibatch_advantages,
+                    values=replay.values,
+                    old_values=minibatch_rollout.values,
+                    value_targets=targets[:, env_indices],
+                    entropy=replay.entropies.mean(),
+                    value_coef=self.algorithm.value_coef,
+                    entropy_coef=self.algorithm.entropy_coef,
+                    policy_clip_coef=self.algorithm.policy_clip_coef,
+                    value_clip_coef=self.algorithm.value_clip_coef,
+                )
+                policy_clipfracs.append(losses.policy_clipfrac)
+                value_clipfracs.append(losses.value_clipfrac)
+
+                self.optimizer.zero_grad()
+                losses.total.backward()
+                torch.nn.utils.clip_grad_norm_(
+                    self.model.parameters(), self.args.grad_clip
+                )
+                self.optimizer.step()
 
         return losses._replace(
             policy_clipfrac=torch.stack(policy_clipfracs).mean(),

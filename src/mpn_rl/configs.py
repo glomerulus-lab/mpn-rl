@@ -194,7 +194,17 @@ class PPOConfig(A2CVectorizedConfig):
 
     update_epochs: Annotated[
         int,
-        tyro.conf.arg(help="Passes over each collected rollout"),
+        tyro.conf.arg(help="Times every collected sequence is trained on"),
+        Field(ge=1),
+    ] = 1
+    num_minibatches: Annotated[
+        int,
+        tyro.conf.arg(
+            help=(
+                "Minibatches the envs are split into, one gradient step each "
+                "per update epoch"
+            )
+        ),
         Field(ge=1),
     ] = 1
     policy_clip_coef: Annotated[
@@ -216,11 +226,22 @@ class PPOConfig(A2CVectorizedConfig):
         Field(gt=0),
     ] = None
 
+    @model_validator(mode="after")
+    def _validate_num_minibatches(self) -> "PPOConfig":
+        if self.num_envs % self.num_minibatches != 0:
+            raise ValueError(
+                f"num_envs ({self.num_envs}) must be divisible by num_minibatches "
+                f"({self.num_minibatches}) so every minibatch holds the same "
+                f"number of envs."
+            )
+        return self
+
     @classmethod
     def from_a2c_vectorized_config(cls, config: A2CVectorizedConfig) -> "PPOConfig":
         return cls(
             **config.model_dump(exclude={"algorithm"}),
             update_epochs=1,
+            num_minibatches=1,
         )
 
 

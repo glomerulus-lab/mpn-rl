@@ -235,3 +235,20 @@ def test_from_a2c_vectorized_config_takes_one_update_epoch() -> None:
     ppo = PPOConfig.from_a2c_vectorized_config(A2CVectorizedConfig())
 
     assert ppo.update_epochs == 1
+
+
+def test_from_a2c_vectorized_config_takes_one_minibatch() -> None:
+    ppo = PPOConfig.from_a2c_vectorized_config(A2CVectorizedConfig())
+
+    assert ppo.num_minibatches == 1
+
+
+def test_ppo_config_accepts_num_minibatches_dividing_num_envs() -> None:
+    config = PPOConfig(num_envs=8, num_minibatches=4)
+
+    assert config.num_minibatches == 4
+
+
+def test_ppo_config_rejects_num_minibatches_not_dividing_num_envs() -> None:
+    with pytest.raises(ValidationError, match="must be divisible by num_minibatches"):
+        PPOConfig(num_envs=8, num_minibatches=3)

@@ -5,6 +5,7 @@ from mpn_rl.nn.recurrent_core import (
     RecurrentCore,
     detach_recurrent_state,
     reset_recurrent_state,
+    select_recurrent_state_envs,
 )
 
 
@@ -80,3 +81,42 @@ def test_detach_recurrent_state_mpn_detaches_gradient() -> None:
 
 def test_detach_recurrent_state_none_is_none() -> None:
     assert detach_recurrent_state(None) is None
+
+
+def test_select_recurrent_state_envs_rnn_returns_the_requested_envs() -> None:
+    h = [  # (2 layers, 3 envs, 1 hidden)
+        [[0.0], [1.0], [2.0]],
+        [[10.0], [11.0], [12.0]],
+    ]
+
+    out = select_recurrent_state_envs(torch.tensor(h), torch.tensor([2, 0]))
+
+    expected = [
+        [[2.0], [0.0]],
+        [[12.0], [10.0]],
+    ]
+    assert torch.equal(out, torch.tensor(expected))
+
+
+def test_select_recurrent_state_envs_lstm_returns_the_requested_envs() -> None:
+    h = torch.tensor([[[0.0], [1.0], [2.0]]])  # (1 layer, 3 envs, 1 hidden)
+    c = torch.tensor([[[20.0], [21.0], [22.0]]])
+
+    h_out, c_out = select_recurrent_state_envs((h, c), torch.tensor([2, 0]))
+
+    assert torch.equal(h_out, torch.tensor([[[2.0], [0.0]]]))
+    assert torch.equal(c_out, torch.tensor([[[22.0], [20.0]]]))
+
+
+def test_select_recurrent_state_envs_mpn_returns_the_requested_envs() -> None:
+    first = torch.tensor([[[0.0]], [[1.0]], [[2.0]]])  # (3 envs, 1 hidden, 1 input)
+    second = torch.tensor([[[30.0]], [[31.0]], [[32.0]]])
+
+    out = select_recurrent_state_envs([first, second], torch.tensor([2, 0]))
+
+    assert torch.equal(out[0], torch.tensor([[[2.0]], [[0.0]]]))
+    assert torch.equal(out[1], torch.tensor([[[32.0]], [[30.0]]]))
+
+
+def test_select_recurrent_state_envs_none_is_none() -> None:
+    assert select_recurrent_state_envs(None, torch.tensor([0])) is None
