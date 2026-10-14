@@ -27,7 +27,7 @@ algorithm:
   gamma: 0.99
   gae_lambda: [0.0, 0.5, 0.95, 1.0]
   entropy_coef: 0.01
-  value_coef: 0.5
+  value_coef: 1.0
   eval_every_n_iters: 50  # ~100k steps (dense). Sparse/unsmoothed alt: 122 (~250k steps ≈ 1M ALE frames, Rainbow cadence)
   num_eval_episodes: 30
   eval_max_episode_steps: 27000

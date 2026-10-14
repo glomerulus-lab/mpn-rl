@@ -148,7 +148,11 @@ class A2CVectorizedConfig(AlgorithmConfig):
     gamma: float = Field(0.98, ge=0, le=1)
     gae_lambda: float = Field(0.95, ge=0, le=1)
     entropy_coef: float = Field(0.01, ge=0)
-    value_coef: float = Field(0.5, ge=0)
+    value_coef: Annotated[
+        float,
+        tyro.conf.arg(help="Weight on half the critic's mean squared error"),
+        Field(ge=0),
+    ] = 1.0
     normalize_advantages: bool = False
 
     eval_max_episode_steps: Annotated[

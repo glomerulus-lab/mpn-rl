@@ -3,6 +3,7 @@ import math
 import pytest
 import torch
 
+from mpn_rl.configs import A2CVectorizedConfig
 from mpn_rl.train.a2c_episodic import compute_losses as compute_a2c_losses
 from mpn_rl.train.ppo import compute_losses
 
@@ -25,7 +26,7 @@ def test_compute_losses_actor_weights_advantages_by_the_ratio_inside_the_band() 
     assert losses.actor.item() == pytest.approx(-(2.0 * 3.0 + 4.0 * 5.0) / 2)
 
 
-def test_compute_losses_critic_is_mean_squared_error_against_targets() -> None:
+def test_compute_losses_critic_is_half_the_mean_squared_error_against_targets() -> None:
     losses = compute_losses(
         log_probs=torch.zeros(1, 2),
         old_log_probs=torch.zeros(1, 2),
@@ -40,7 +41,7 @@ def test_compute_losses_critic_is_mean_squared_error_against_targets() -> None:
         value_clip_coef=None,
     )
 
-    assert losses.critic.item() == 6.5
+    assert losses.critic.item() == 3.25
 
 
 def test_compute_losses_total_weights_critic_and_subtracts_entropy() -> None:
@@ -58,7 +59,25 @@ def test_compute_losses_total_weights_critic_and_subtracts_entropy() -> None:
         value_clip_coef=None,
     )
 
-    assert losses.total.item() == pytest.approx(-3.5 + 0.5 * 6.5 - 0.1 * 2.0)
+    assert losses.total.item() == pytest.approx(-3.5 + 0.5 * 3.25 - 0.1 * 2.0)
+
+
+def test_compute_losses_default_value_coef_keeps_half_the_squared_error() -> None:
+    losses = compute_losses(
+        log_probs=torch.zeros(1, 2),
+        old_log_probs=torch.zeros(1, 2),
+        advantages=torch.zeros(1, 2),
+        values=torch.tensor([[1.0, 2.0]]),
+        old_values=torch.zeros(1, 2),
+        value_targets=torch.tensor([[3.0, 5.0]]),
+        entropy=torch.tensor(0.0),
+        value_coef=A2CVectorizedConfig().value_coef,
+        entropy_coef=0.0,
+        policy_clip_coef=0.1,
+        value_clip_coef=None,
+    )
+
+    assert losses.total.item() == pytest.approx(0.5 * (4.0 + 9.0) / 2)
 
 
 def test_compute_losses_total_carries_the_graph() -> None:
@@ -353,7 +372,7 @@ def test_compute_losses_policy_clipfrac_is_the_fraction_outside_the_band() -> No
     assert losses.policy_clipfrac.item() == 0.5
 
 
-def test_compute_losses_critic_is_mean_squared_error_inside_the_band() -> None:
+def test_compute_losses_critic_is_half_the_mean_squared_error_inside_the_band() -> None:
     values = torch.tensor([[1.09, 2.09]])
     old_values = torch.tensor([[1.0, 2.0]])
     value_targets = torch.tensor([[3.0, 5.0]])
@@ -374,7 +393,7 @@ def test_compute_losses_critic_is_mean_squared_error_inside_the_band() -> None:
     )
 
     assert losses.critic.item() == pytest.approx(
-        ((1.09 - 3.0) ** 2 + (2.09 - 5.0) ** 2) / 2
+        0.5 * ((1.09 - 3.0) ** 2 + (2.09 - 5.0) ** 2) / 2
     )
 
 
@@ -423,7 +442,7 @@ def test_compute_losses_critic_gradient_flows_if_it_raised_an_overestimate() -> 
     )
     (grad,) = torch.autograd.grad(losses.critic, values)
 
-    assert grad.item() == pytest.approx(2.0 * (0.11 - -1.0))
+    assert grad.item() == pytest.approx(0.11 - -1.0)
 
 
 def test_compute_losses_critic_gradient_flows_if_it_lowered_an_underestimate() -> None:
@@ -447,7 +466,7 @@ def test_compute_losses_critic_gradient_flows_if_it_lowered_an_underestimate() -
     )
     (grad,) = torch.autograd.grad(losses.critic, values)
 
-    assert grad.item() == pytest.approx(2.0 * (0.89 - 3.0))
+    assert grad.item() == pytest.approx(0.89 - 3.0)
 
 
 def test_compute_losses_critic_clips_an_upward_move_at_the_upper_bound() -> None:
@@ -470,7 +489,7 @@ def test_compute_losses_critic_clips_an_upward_move_at_the_upper_bound() -> None
         value_clip_coef=value_clip_coef,
     )
 
-    assert losses.critic.item() == pytest.approx((1.2 - 3.0) ** 2)
+    assert losses.critic.item() == pytest.approx(0.5 * (1.2 - 3.0) ** 2)
 
 
 def test_compute_losses_critic_clips_a_downward_move_at_the_lower_bound() -> None:
@@ -493,7 +512,7 @@ def test_compute_losses_critic_clips_a_downward_move_at_the_lower_bound() -> Non
         value_clip_coef=value_clip_coef,
     )
 
-    assert losses.critic.item() == pytest.approx((0.8 - -1.0) ** 2)
+    assert losses.critic.item() == pytest.approx(0.5 * (0.8 - -1.0) ** 2)
 
 
 def test_compute_losses_value_clipfrac_is_zero_when_value_clipping_is_off() -> None:

@@ -63,14 +63,14 @@ def compute_losses(
     )
     actor_loss = torch.max(unclipped_actor_loss, clipped_actor_loss).mean()
     if value_clip_coef is None:
-        critic_loss = F.mse_loss(values, value_targets)
+        critic_loss = 0.5 * F.mse_loss(values, value_targets)
     else:
         clipped_values = old_values + (values - old_values).clamp(
             -value_clip_coef, value_clip_coef
         )
         unclipped_critic_loss = (values - value_targets) ** 2
         clipped_critic_loss = (clipped_values - value_targets) ** 2
-        critic_loss = torch.max(unclipped_critic_loss, clipped_critic_loss).mean()
+        critic_loss = 0.5 * torch.max(unclipped_critic_loss, clipped_critic_loss).mean()
     total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
     with torch.no_grad():
         approx_kl = ((ratio - 1) - logratio).mean()
