@@ -20,5 +20,5 @@ algorithm:
   total_frames: 100000
   max_episode_steps: 1000
   entropy_coef: 0.01
-  value_coef: 0.5
+  value_coef: 1.0
   num_eval_episodes: 10

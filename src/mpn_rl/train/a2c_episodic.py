@@ -48,7 +48,7 @@ def compute_losses(
     entropy_coef: float,
 ) -> A2CLosses:
     actor_loss = -(log_probs * advantages).mean()
-    critic_loss = F.mse_loss(values, value_targets)
+    critic_loss = 0.5 * F.mse_loss(values, value_targets)
     total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
     return A2CLosses(actor_loss, critic_loss, total_loss)
 

@@ -118,7 +118,11 @@ class A2CEpisodicConfig(AlgorithmConfig):
 
     gamma: float = Field(0.98, ge=0, le=1)
     entropy_coef: float = Field(0.01, ge=0)
-    value_coef: float = Field(1.0, ge=0)
+    value_coef: Annotated[
+        float,
+        tyro.conf.arg(help="Weight on half the critic's mean squared error"),
+        Field(ge=0),
+    ] = 2.0
     normalize_advantages: bool = False
 
     eval_every_n_episodes: Annotated[
