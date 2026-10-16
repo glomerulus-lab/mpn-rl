@@ -204,6 +204,7 @@ def test_from_a2c_vectorized_config_carries_the_shared_fields() -> None:
             entropy_coef=0.02,
             value_coef=0.25,
             normalize_advantages=True,
+            anneal_lr=False,
             eval_max_episode_steps=200,
             eval_every_n_iters=5,
             num_eval_episodes=3,
@@ -219,6 +220,7 @@ def test_from_a2c_vectorized_config_carries_the_shared_fields() -> None:
     assert ppo.entropy_coef == 0.02
     assert ppo.value_coef == 0.25
     assert ppo.normalize_advantages is True
+    assert ppo.anneal_lr is False
     assert ppo.eval_max_episode_steps == 200
     assert ppo.eval_every_n_iters == 5
     assert ppo.num_eval_episodes == 3

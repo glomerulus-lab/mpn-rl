@@ -158,6 +158,12 @@ class A2CVectorizedConfig(AlgorithmConfig):
         Field(ge=0),
     ] = 1.0
     normalize_advantages: bool = False
+    anneal_lr: Annotated[
+        bool,
+        tyro.conf.arg(
+            help="Decay the learning rate linearly toward zero over training"
+        ),
+    ] = True
 
     eval_max_episode_steps: Annotated[
         int,

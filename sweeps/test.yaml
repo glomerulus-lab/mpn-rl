@@ -24,6 +24,7 @@ algorithm:
   gae_lambda: 0.95
   entropy_coef: 0.01
   value_coef: 1.0
+  anneal_lr: false
   eval_every_n_iters: 250
   num_eval_episodes: 10
   eval_max_episode_steps: 27000

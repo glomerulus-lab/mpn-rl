@@ -95,6 +95,12 @@ def compute_losses(
     )
 
 
+def annealed_learning_rate(
+    base_lr: float, iteration: int, num_iterations: int
+) -> float:
+    return base_lr * (1.0 - (iteration - 1) / num_iterations)
+
+
 class PPOTrainer:
     """Train on NeuroGym envs with vectorized, fixed-horizon A2C + GAE.
 
@@ -212,6 +218,13 @@ class PPOTrainer:
         )
 
         for iteration in range(1, self.num_iterations + 1):
+            if self.algorithm.anneal_lr:
+                learning_rate = annealed_learning_rate(
+                    self.args.learning_rate, iteration, self.num_iterations
+                )
+                for group in self.optimizer.param_groups:
+                    group["lr"] = learning_rate
+
             rollout = self._collect_rollout()
             losses = self._update_from_rollout(rollout)
             pbar.update(1)

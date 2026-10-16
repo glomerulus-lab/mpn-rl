@@ -35,6 +35,7 @@ algorithm:
   num_steps: 100
   total_frames: 5000000
   gae_lambda: [0.0, 0.5, 0.95, 1.0]
+  anneal_lr: false
   eval_every_n_iters: 320 # 32x the num_envs=32 config
   num_eval_episodes: 40
   best_model_eval_window: 15

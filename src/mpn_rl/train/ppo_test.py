@@ -5,7 +5,7 @@ import torch
 
 from mpn_rl.configs import A2CVectorizedConfig
 from mpn_rl.train.a2c_episodic import compute_losses as compute_a2c_losses
-from mpn_rl.train.ppo import compute_losses
+from mpn_rl.train.ppo import annealed_learning_rate, compute_losses
 
 
 def test_compute_losses_actor_weights_advantages_by_the_ratio_inside_the_band() -> None:
@@ -557,3 +557,15 @@ def test_compute_losses_value_clipfrac_is_the_fraction_outside_the_band() -> Non
     )
 
     assert losses.value_clipfrac.item() == 0.5
+
+
+def test_annealed_learning_rate_is_the_full_rate_on_the_first_iteration() -> None:
+    assert annealed_learning_rate(0.001, iteration=1, num_iterations=4) == 0.001
+
+
+def test_annealed_learning_rate_is_half_the_rate_at_the_midpoint() -> None:
+    assert annealed_learning_rate(0.001, iteration=3, num_iterations=4) == 0.0005
+
+
+def test_annealed_learning_rate_is_one_step_short_of_zero_at_the_end() -> None:
+    assert annealed_learning_rate(0.001, iteration=4, num_iterations=4) == 0.00025
