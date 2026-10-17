@@ -16,7 +16,7 @@ from mpn_rl.experiment import ExperimentManager, TrainMetricRow
 from mpn_rl.models.actor_critic import ActorCriticNet
 from mpn_rl.nn.recurrent_core import RecurrentState
 from mpn_rl.seeding import seed_rngs, spawn_seeds
-from mpn_rl.train.advantages import compute_gae, normalize_advantages
+from mpn_rl.train.advantages import normalize_advantages
 from mpn_rl.train.rollout import (
     Rollout,
     collect_rollout,
@@ -322,6 +322,8 @@ class PPOTrainer:
             obs=self.obs,
             state=self.state,
             num_steps=self.num_steps,
+            gamma=self.algorithm.gamma,
+            gae_lambda=self.algorithm.gae_lambda,
             device=self.device,
         )
         for stat in episode_stats:
@@ -338,17 +340,6 @@ class PPOTrainer:
         return rollout
 
     def _update_from_rollout(self, rollout: Rollout) -> PPOUpdate:
-        with torch.no_grad():
-            _, next_value, _ = self.model(self.obs, self.state)
-
-        advantages, targets = compute_gae(
-            rollout.rewards,
-            rollout.values,
-            rollout.dones,
-            next_value.squeeze(-1),
-            self.algorithm.gamma,
-            self.algorithm.gae_lambda,
-        )
         minibatch_losses: list[MinibatchLosses] = []
         for _ in range(self.algorithm.update_epochs):
             shuffled_env_indices = torch.randperm(
@@ -359,7 +350,7 @@ class PPOTrainer:
                     start : start + self.envs_per_minibatch
                 ]
                 minibatch_rollout = select_rollout_envs(rollout, env_indices)
-                minibatch_advantages = advantages[:, env_indices]
+                minibatch_advantages = minibatch_rollout.advantages
                 if self.algorithm.normalize_advantages:
                     minibatch_advantages = normalize_advantages(minibatch_advantages)
 
@@ -371,7 +362,7 @@ class PPOTrainer:
                     advantages=minibatch_advantages,
                     values=replay.values,
                     old_values=minibatch_rollout.values,
-                    value_targets=targets[:, env_indices],
+                    value_targets=minibatch_rollout.targets,
                     entropy=replay.entropies.mean(),
                     value_coef=self.algorithm.value_coef,
                     entropy_coef=self.algorithm.entropy_coef,

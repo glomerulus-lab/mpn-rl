@@ -89,6 +89,8 @@ def test_collect_rollout_stacks_every_field_as_steps_by_envs() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=3,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -114,6 +116,8 @@ def test_collect_rollout_dones_record_the_termination_exiting_each_step() -> Non
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -133,6 +137,8 @@ def test_collect_rollout_returns_episode_stats_in_completion_order() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -152,6 +158,8 @@ def test_collect_rollout_next_obs_after_a_termination() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=1,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -171,6 +179,8 @@ def test_collect_rollout_zeroes_state_only_for_envs_that_just_ended() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=1,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -192,6 +202,8 @@ def test_collect_rollout_tensors_carry_no_graph() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=1,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -216,6 +228,8 @@ def test_collect_rollout_obs_are_the_inputs_each_action_came_from() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -236,6 +250,8 @@ def test_collect_rollout_initial_state_is_the_state_entering_the_rollout() -> No
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=torch.ones(1, 2, 8),
         num_steps=1,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -260,6 +276,8 @@ def test_replay_rollout_reproduces_collection_exactly(model_type: str) -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=state,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
     assert torch.equal(rollout.dones, torch.tensor([[1.0, 0.0], [0.0, 0.0]]))
@@ -284,6 +302,8 @@ def test_replay_rollout_evaluates_under_current_parameters() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
     with torch.no_grad():
@@ -310,6 +330,8 @@ def test_replay_rollout_tensors_carry_the_graph() -> None:
         obs=torch.as_tensor(obs, dtype=torch.float32),
         state=None,
         num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
         device=torch.device("cpu"),
     )
 
@@ -318,6 +340,30 @@ def test_replay_rollout_tensors_carry_the_graph() -> None:
     assert replay.log_probs.requires_grad
     assert replay.entropies.requires_grad
     assert replay.values.requires_grad
+
+
+def test_collect_rollout_bootstraps_the_last_advantage_from_the_final_state() -> None:
+    envs = make_envs([[0.0, 1.0, 2.0, 3.0, 4.0]], [[5.0, 6.0, 7.0, 8.0, 9.0]])
+    obs, _ = envs.reset(seed=0)
+    model = make_model(envs)
+
+    rollout, next_obs, next_state, _ = collect_rollout(
+        model=model,
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=None,
+        num_steps=3,
+        gamma=1.0,
+        gae_lambda=0.0,
+        device=torch.device("cpu"),
+    )
+
+    _, bootstrap, _ = model(next_obs, next_state)
+    assert torch.equal(rollout.dones[-1], torch.zeros(2))
+    assert torch.allclose(
+        rollout.advantages[-1],
+        rollout.rewards[-1] + bootstrap.squeeze(-1) - rollout.values[-1],
+    )
 
 
 def test_select_rollout_envs_takes_from_every_field() -> None:
@@ -329,6 +375,8 @@ def test_select_rollout_envs_takes_from_every_field() -> None:
         values=torch.tensor([[31.0, 32.0, 33.0], [34.0, 35.0, 36.0]]),
         rewards=torch.tensor([[41.0, 42.0, 43.0], [44.0, 45.0, 46.0]]),
         dones=torch.tensor([[0.0, 1.0, 0.0], [0.0, 0.0, 0.0]]),
+        advantages=torch.tensor([[61.0, 62.0, 63.0], [64.0, 65.0, 66.0]]),
+        targets=torch.tensor([[71.0, 72.0, 73.0], [74.0, 75.0, 76.0]]),
     )
 
     subset = select_rollout_envs(rollout, torch.tensor([2, 1]))
@@ -341,3 +389,5 @@ def test_select_rollout_envs_takes_from_every_field() -> None:
     assert torch.equal(subset.values, torch.tensor([[33.0, 32.0], [36.0, 35.0]]))
     assert torch.equal(subset.rewards, torch.tensor([[43.0, 42.0], [46.0, 45.0]]))
     assert torch.equal(subset.dones, torch.tensor([[0.0, 1.0], [0.0, 0.0]]))
+    assert torch.equal(subset.advantages, torch.tensor([[63.0, 62.0], [66.0, 65.0]]))
+    assert torch.equal(subset.targets, torch.tensor([[73.0, 72.0], [76.0, 75.0]]))

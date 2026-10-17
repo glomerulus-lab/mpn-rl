@@ -10,6 +10,7 @@ from mpn_rl.nn.recurrent_core import (
     reset_recurrent_state,
     select_recurrent_state_envs,
 )
+from mpn_rl.train.advantages import compute_gae
 
 
 class EpisodeStat(NamedTuple):
@@ -25,6 +26,8 @@ class Rollout(NamedTuple):
     values: torch.Tensor
     rewards: torch.Tensor
     dones: torch.Tensor
+    advantages: torch.Tensor
+    targets: torch.Tensor
 
 
 class Replay(NamedTuple):
@@ -41,6 +44,8 @@ def collect_rollout(
     obs: torch.Tensor,
     state: RecurrentState,
     num_steps: int,
+    gamma: float,
+    gae_lambda: float,
     device: torch.device,
 ) -> tuple[Rollout, torch.Tensor, RecurrentState, list[EpisodeStat]]:
     """Step the vector env num_steps times, carrying the recurrent state across steps.
@@ -88,14 +93,28 @@ def collect_rollout(
         obs = torch.as_tensor(next_obs, dtype=torch.float32, device=device)
         state = reset_recurrent_state(next_state, done)
 
+    stacked_values = torch.stack(values)
+    stacked_rewards = torch.stack(rewards)
+    stacked_dones = torch.stack(dones)
+    _, next_value, _ = model(obs, state)
+    advantages, targets = compute_gae(
+        stacked_rewards,
+        stacked_values,
+        stacked_dones,
+        next_value.squeeze(-1),
+        gamma,
+        gae_lambda,
+    )
     rollout = Rollout(
         initial_state=initial_state,
         obs=torch.stack(observations),
         actions=torch.stack(actions),
         log_probs=torch.stack(log_probs),
-        values=torch.stack(values),
-        rewards=torch.stack(rewards),
-        dones=torch.stack(dones),
+        values=stacked_values,
+        rewards=stacked_rewards,
+        dones=stacked_dones,
+        advantages=advantages,
+        targets=targets,
     )
     return rollout, obs, state, episode_stats
 
@@ -109,6 +128,8 @@ def select_rollout_envs(rollout: Rollout, env_indices: torch.Tensor) -> Rollout:
         values=rollout.values[:, env_indices],
         rewards=rollout.rewards[:, env_indices],
         dones=rollout.dones[:, env_indices],
+        advantages=rollout.advantages[:, env_indices],
+        targets=rollout.targets[:, env_indices],
     )
 
 
