@@ -33,45 +33,6 @@ class Replay(NamedTuple):
     values: torch.Tensor
 
 
-class RolloutBuffer:
-    def __init__(self, *, initial_state: RecurrentState) -> None:
-        self.initial_state = initial_state
-        self.obs: list[torch.Tensor] = []
-        self.actions: list[torch.Tensor] = []
-        self.log_probs: list[torch.Tensor] = []
-        self.values: list[torch.Tensor] = []
-        self.rewards: list[torch.Tensor] = []
-        self.dones: list[torch.Tensor] = []
-
-    def append(
-        self,
-        *,
-        obs: torch.Tensor,
-        action: torch.Tensor,
-        log_prob: torch.Tensor,
-        value: torch.Tensor,
-        reward: torch.Tensor,
-        done: torch.Tensor,
-    ) -> None:
-        self.obs.append(obs)
-        self.actions.append(action)
-        self.log_probs.append(log_prob)
-        self.values.append(value)
-        self.rewards.append(reward)
-        self.dones.append(done)
-
-    def stack(self) -> Rollout:
-        return Rollout(
-            initial_state=self.initial_state,
-            obs=torch.stack(self.obs),
-            actions=torch.stack(self.actions),
-            log_probs=torch.stack(self.log_probs),
-            values=torch.stack(self.values),
-            rewards=torch.stack(self.rewards),
-            dones=torch.stack(self.dones),
-        )
-
-
 @torch.no_grad()
 def collect_rollout(
     *,
@@ -88,7 +49,13 @@ def collect_rollout(
     the slices of envs that just ended zeroed), and one EpisodeStat per episode that
     finished during the rollout, in the order they finished.
     """
-    buffer = RolloutBuffer(initial_state=state)
+    initial_state = state
+    observations: list[torch.Tensor] = []
+    actions: list[torch.Tensor] = []
+    log_probs: list[torch.Tensor] = []
+    values: list[torch.Tensor] = []
+    rewards: list[torch.Tensor] = []
+    dones: list[torch.Tensor] = []
     episode_stats: list[EpisodeStat] = []
     for _ in range(num_steps):
         dist, value, next_state = model(obs, state)
@@ -103,14 +70,12 @@ def collect_rollout(
         done_np = np.logical_or(terminated, truncated)
         done = torch.as_tensor(done_np, dtype=torch.float32, device=device)
 
-        buffer.append(
-            obs=obs,
-            action=action,
-            log_prob=cat.log_prob(action),
-            value=value.squeeze(-1),
-            reward=torch.as_tensor(reward, dtype=torch.float32, device=device),
-            done=done,
-        )
+        observations.append(obs)
+        actions.append(action)
+        log_probs.append(cat.log_prob(action))
+        values.append(value.squeeze(-1))
+        rewards.append(torch.as_tensor(reward, dtype=torch.float32, device=device))
+        dones.append(done)
 
         for fin in info.get("final_info", []):
             if fin is not None and "episode" in fin:
@@ -122,7 +87,17 @@ def collect_rollout(
 
         obs = torch.as_tensor(next_obs, dtype=torch.float32, device=device)
         state = reset_recurrent_state(next_state, done)
-    return buffer.stack(), obs, state, episode_stats
+
+    rollout = Rollout(
+        initial_state=initial_state,
+        obs=torch.stack(observations),
+        actions=torch.stack(actions),
+        log_probs=torch.stack(log_probs),
+        values=torch.stack(values),
+        rewards=torch.stack(rewards),
+        dones=torch.stack(dones),
+    )
+    return rollout, obs, state, episode_stats
 
 
 def select_rollout_envs(rollout: Rollout, env_indices: torch.Tensor) -> Rollout:
