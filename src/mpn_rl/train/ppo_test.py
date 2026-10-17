@@ -5,7 +5,12 @@ import torch
 
 from mpn_rl.configs import A2CVectorizedConfig
 from mpn_rl.train.a2c_episodic import compute_losses as compute_a2c_losses
-from mpn_rl.train.ppo import annealed_learning_rate, compute_losses
+from mpn_rl.train.ppo import (
+    MinibatchLosses,
+    PPOUpdate,
+    annealed_learning_rate,
+    compute_losses,
+)
 
 
 def test_compute_losses_actor_weights_advantages_by_the_ratio_inside_the_band() -> None:
@@ -569,3 +574,57 @@ def test_annealed_learning_rate_is_half_the_rate_at_the_midpoint() -> None:
 
 def test_annealed_learning_rate_is_one_step_short_of_zero_at_the_end() -> None:
     assert annealed_learning_rate(0.001, iteration=4, num_iterations=4) == 0.00025
+
+
+def make_minibatch_losses(
+    actor: float = 0.0,
+    critic: float = 0.0,
+    total: float = 0.0,
+    approx_kl: float = 0.0,
+    policy_clipfrac: float = 0.0,
+    value_clipfrac: float = 0.0,
+) -> MinibatchLosses:
+    return MinibatchLosses(
+        torch.tensor(actor),
+        torch.tensor(critic),
+        torch.tensor(total),
+        torch.tensor(approx_kl),
+        torch.tensor(policy_clipfrac),
+        torch.tensor(value_clipfrac),
+    )
+
+
+def test_from_minibatches_takes_the_losses_from_the_last_minibatch() -> None:
+    update = PPOUpdate.from_minibatches(
+        [
+            make_minibatch_losses(actor=1.0, critic=2.0, total=3.0, approx_kl=4.0),
+            make_minibatch_losses(actor=5.0, critic=6.0, total=7.0, approx_kl=8.0),
+        ]
+    )
+
+    assert update.actor.item() == 5.0
+    assert update.critic.item() == 6.0
+    assert update.total.item() == 7.0
+    assert update.approx_kl.item() == 8.0
+
+
+def test_from_minibatches_averages_the_policy_clipfrac() -> None:
+    update = PPOUpdate.from_minibatches(
+        [
+            make_minibatch_losses(policy_clipfrac=0.125),
+            make_minibatch_losses(policy_clipfrac=0.625),
+        ]
+    )
+
+    assert update.policy_clipfrac.item() == 0.375
+
+
+def test_from_minibatches_averages_the_value_clipfrac() -> None:
+    update = PPOUpdate.from_minibatches(
+        [
+            make_minibatch_losses(value_clipfrac=0.25),
+            make_minibatch_losses(value_clipfrac=0.75),
+        ]
+    )
+
+    assert update.value_clipfrac.item() == 0.5

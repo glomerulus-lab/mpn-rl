@@ -37,6 +37,15 @@ class PPOTrainMetricRow(TrainMetricRow):
     length: int
 
 
+class MinibatchLosses(NamedTuple):
+    actor: torch.Tensor
+    critic: torch.Tensor
+    total: torch.Tensor
+    approx_kl: torch.Tensor
+    policy_clipfrac: torch.Tensor
+    value_clipfrac: torch.Tensor
+
+
 class PPOUpdate(NamedTuple):
     actor: torch.Tensor
     critic: torch.Tensor
@@ -44,6 +53,22 @@ class PPOUpdate(NamedTuple):
     approx_kl: torch.Tensor
     policy_clipfrac: torch.Tensor
     value_clipfrac: torch.Tensor
+
+    @classmethod
+    def from_minibatches(cls, minibatches: list[MinibatchLosses]) -> "PPOUpdate":
+        last = minibatches[-1]
+        return cls(
+            actor=last.actor,
+            critic=last.critic,
+            total=last.total,
+            approx_kl=last.approx_kl,
+            policy_clipfrac=torch.stack(
+                [minibatch.policy_clipfrac for minibatch in minibatches]
+            ).mean(),
+            value_clipfrac=torch.stack(
+                [minibatch.value_clipfrac for minibatch in minibatches]
+            ).mean(),
+        )
 
 
 def compute_losses(
@@ -59,7 +84,7 @@ def compute_losses(
     entropy_coef: float,
     policy_clip_coef: float,
     value_clip_coef: float | None,
-) -> PPOUpdate:
+) -> MinibatchLosses:
     logratio = log_probs - old_log_probs
     ratio = logratio.exp()
     unclipped_actor_loss = -advantages * ratio
@@ -85,7 +110,7 @@ def compute_losses(
             if value_clip_coef is None
             else ((values - old_values).abs() > value_clip_coef).float().mean()
         )
-    return PPOUpdate(
+    return MinibatchLosses(
         actor_loss,
         critic_loss,
         total_loss,
@@ -324,8 +349,7 @@ class PPOTrainer:
             self.algorithm.gamma,
             self.algorithm.gae_lambda,
         )
-        policy_clipfracs: list[torch.Tensor] = []
-        value_clipfracs: list[torch.Tensor] = []
+        minibatch_losses: list[MinibatchLosses] = []
         for _ in range(self.algorithm.update_epochs):
             shuffled_env_indices = torch.randperm(
                 self.algorithm.num_envs, generator=self.minibatch_rng
@@ -354,8 +378,7 @@ class PPOTrainer:
                     policy_clip_coef=self.algorithm.policy_clip_coef,
                     value_clip_coef=self.algorithm.value_clip_coef,
                 )
-                policy_clipfracs.append(losses.policy_clipfrac)
-                value_clipfracs.append(losses.value_clipfrac)
+                minibatch_losses.append(losses)
 
                 self.optimizer.zero_grad()
                 losses.total.backward()
@@ -364,10 +387,7 @@ class PPOTrainer:
                 )
                 self.optimizer.step()
 
-        return losses._replace(
-            policy_clipfrac=torch.stack(policy_clipfracs).mean(),
-            value_clipfrac=torch.stack(value_clipfracs).mean(),
-        )
+        return PPOUpdate.from_minibatches(minibatch_losses)
 
 
 def train_ppo(
