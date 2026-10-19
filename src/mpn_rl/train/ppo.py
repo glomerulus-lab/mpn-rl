@@ -229,6 +229,7 @@ class PPOTrainer:
         self.optimizer = torch.optim.Adam(
             filter(lambda p: p.requires_grad, self.model.parameters()),
             lr=args.learning_rate,
+            eps=args.adam_eps,
             weight_decay=args.weight_decay,
         )
 

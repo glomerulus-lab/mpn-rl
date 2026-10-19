@@ -363,6 +363,7 @@ class TrainConfig(BaseModel, extra="forbid"):
 
     learning_rate: float = Field(1e-4, gt=0)
     weight_decay: float = Field(0.0, ge=0)
+    adam_eps: float = Field(1e-8, gt=0)
     grad_clip: float = Field(10.0, gt=0)
 
     seed: int = Field(42, ge=0, lt=2**32)
