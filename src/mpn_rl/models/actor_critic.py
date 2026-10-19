@@ -5,6 +5,7 @@ from typing import Literal
 import torch
 import torch.nn as nn
 
+from mpn_rl.nn.init import layer_init
 from mpn_rl.nn.recurrent_core import RecurrentCore
 
 
@@ -41,8 +42,13 @@ class ActorCriticNet(nn.Module):
         random_proj_dim: int | None = None,
         input_noise_scale: float = 0.0,
         head_type: Literal["deep", "shallow"] = "deep",
+        orthogonal_init: bool = False,
     ):
         super().__init__()
+        if orthogonal_init and head_type != "shallow":
+            raise ValueError(
+                f"orthogonal_init requires head_type='shallow', got {head_type!r}"
+            )
         self.core = RecurrentCore(
             obs_shape=obs_shape,
             hidden_dim=hidden_dim,
@@ -58,6 +64,7 @@ class ActorCriticNet(nn.Module):
             m_detach=m_detach,
             random_proj_dim=random_proj_dim,
             input_noise_scale=input_noise_scale,
+            orthogonal_init=orthogonal_init,
         )
         self.postprocessor: nn.Module
         self.actor: nn.Module
@@ -76,8 +83,13 @@ class ActorCriticNet(nn.Module):
             )
         else:
             self.postprocessor = nn.Identity()
-            self.actor = nn.Linear(hidden_dim, output_dim)
-            self.critic = nn.Linear(hidden_dim, 1)
+            actor = nn.Linear(hidden_dim, output_dim)
+            critic = nn.Linear(hidden_dim, 1)
+            if orthogonal_init:
+                layer_init(actor, 0.01)
+                layer_init(critic, 1.0)
+            self.actor = actor
+            self.critic = critic
 
     def forward(self, x: torch.Tensor, state: torch.Tensor | tuple | list | None):
         out, state = self.core(x, state)

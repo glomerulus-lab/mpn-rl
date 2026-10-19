@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from mpn_rl.configs import LSTMConfig, MPNConfig, MPNFrozenConfig, RNNConfig
@@ -19,3 +20,8 @@ def test_actor_critic_net_actor_does_not_normalize_its_output() -> None:
     logits, _, _ = net(torch.zeros(2, 4), None)
 
     assert not torch.allclose(logits.sum(-1), torch.ones(2))
+
+
+def test_actor_critic_net_rejects_orthogonal_init_with_the_deep_head() -> None:
+    with pytest.raises(ValueError, match="head_type='shallow'"):
+        ActorCriticNet(obs_shape=(4,), output_dim=3, hidden_dim=8, orthogonal_init=True)

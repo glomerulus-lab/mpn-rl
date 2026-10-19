@@ -196,6 +196,7 @@ def load_model_from_config(config, device):
         model = ActorCriticNet(
             obs_shape=obs_shape,
             head_type=config.get("head_type", "deep"),
+            orthogonal_init=config.get("orthogonal_init", False),
             **model_kwargs,
         ).to(device)
     return model

@@ -254,3 +254,14 @@ def test_ppo_config_accepts_num_minibatches_dividing_num_envs() -> None:
 def test_ppo_config_rejects_num_minibatches_not_dividing_num_envs() -> None:
     with pytest.raises(ValidationError, match="must be divisible by num_minibatches"):
         PPOConfig(num_envs=8, num_minibatches=3)
+
+
+def test_orthogonal_init_rejected_with_the_deep_head() -> None:
+    with pytest.raises(ValidationError, match="head_type='shallow'"):
+        TrainConfig(orthogonal_init=True, head_type="deep")
+
+
+def test_orthogonal_init_accepted_with_the_shallow_head() -> None:
+    config = TrainConfig(orthogonal_init=True, head_type="shallow")
+
+    assert config.orthogonal_init is True

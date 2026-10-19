@@ -145,6 +145,7 @@ class RecurrentCore(nn.Module):
         m_detach: Literal["none", "update", "all"] = "none",
         random_proj_dim: int | None = None,
         input_noise_scale: float = 0.0,
+        orthogonal_init: bool = False,
     ):
         super().__init__()
         self.model_type = model_type
@@ -157,7 +158,7 @@ class RecurrentCore(nn.Module):
                 f"GrayscaleImageEncoder expects {expected_shape} observations, "
                 f"got {obs_shape}"
             )
-            self.encoder = GrayscaleImageEncoder()
+            self.encoder = GrayscaleImageEncoder(orthogonal_init=orthogonal_init)
             core_input_dim = self.encoder.output_dim
         elif random_proj_dim is None:
             (input_dim,) = obs_shape
@@ -192,9 +193,17 @@ class RecurrentCore(nn.Module):
                 freeze_plasticity=(model_type == "mpn-frozen"),
                 bias=mpn_bias,
                 m_detach=m_detach,
+                orthogonal_init=orthogonal_init,
             )
         else:
             raise ValueError(f"Unknown model_type: {model_type!r}")
+
+        if orthogonal_init and isinstance(self.core, (nn.RNN, nn.LSTM)):
+            for name, parameter in self.core.named_parameters():
+                if "bias" in name:
+                    nn.init.constant_(parameter, 0.0)
+                else:
+                    nn.init.orthogonal_(parameter, 1.0)
 
     def forward(
         self, x: torch.Tensor, state: RecurrentState

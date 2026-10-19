@@ -346,6 +346,10 @@ class TrainConfig(BaseModel, extra="forbid"):
             help="Actor/critic head depth; shallow reads the core output directly"
         ),
     ] = "deep"
+    orthogonal_init: Annotated[
+        bool,
+        tyro.conf.arg(help="Initialize every weight matrix orthogonally"),
+    ] = False
     random_proj_dim: Annotated[
         int | None,
         tyro.conf.arg(
@@ -413,6 +417,16 @@ class TrainConfig(BaseModel, extra="forbid"):
             raise ValueError(
                 "env_config is unsupported for image (ALE/) envs; make_atari_env uses "
                 "a fixed DeepMind preprocessing pipeline and ignores neurogym kwargs."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_orthogonal_init(self) -> "TrainConfig":
+        if self.orthogonal_init and self.head_type != "shallow":
+            raise ValueError(
+                "orthogonal_init requires head_type='shallow'; the deep head's "
+                "intermediate layers have no counterpart in the reference, so their "
+                "gains would be invented."
             )
         return self
 

@@ -94,6 +94,7 @@ class MPNLayer(nn.Module):
         lambda_init: float = 0.99,
         lambda_frozen: bool = False,
         m_detach: Literal["none", "update", "all"] = "none",
+        orthogonal_init: bool = False,
     ):
         super().__init__()
 
@@ -119,9 +120,18 @@ class MPNLayer(nn.Module):
 
         # Long-term synaptic weights (trainable via backprop)
         # Shape: [hidden_dim, input_dim]
-        self.W = nn.Parameter(
-            torch.randn(hidden_dim, input_dim) * np.sqrt(2.0 / input_dim)
-        )
+        # The eLife paper initializes every weight matrix with Xavier uniform
+        # (gamma = sqrt(6/(n + d)), Methods), whose scale is that of orthogonal gain
+        # 1.0. The He normal below is sqrt(2) larger and matches neither the paper nor
+        # the tanh activation it feeds; this should be revisited.
+        if orthogonal_init:
+            W = torch.empty(hidden_dim, input_dim)
+            nn.init.orthogonal_(W, 1.0)
+            self.W = nn.Parameter(W)
+        else:
+            self.W = nn.Parameter(
+                torch.randn(hidden_dim, input_dim) * np.sqrt(2.0 / input_dim)
+            )
 
         # Bias term (trainable)
         if bias:
@@ -274,6 +284,7 @@ class MPN(nn.Module):
         freeze_plasticity: bool = False,
         bias: bool = True,
         m_detach: Literal["none", "update", "all"] = "none",
+        orthogonal_init: bool = False,
     ):
         super().__init__()
         self.num_layers = num_layers
@@ -291,6 +302,7 @@ class MPN(nn.Module):
                     lambda_init=lambda_init,
                     lambda_frozen=lambda_frozen,
                     m_detach=m_detach,
+                    orthogonal_init=orthogonal_init,
                 )
                 for i in range(num_layers)
             ]
