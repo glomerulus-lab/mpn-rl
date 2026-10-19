@@ -30,9 +30,12 @@ class PPOTrainMetricRow(TrainMetricRow):
     episode: int
     loss: float
     critic_loss: float
+    entropy: float
     approx_kl: float
     policy_clipfrac: float
     value_clipfrac: float
+    explained_variance: float
+    learning_rate: float
     ep_reward: float
     length: int
 
@@ -41,6 +44,7 @@ class MinibatchLosses(NamedTuple):
     actor: torch.Tensor
     critic: torch.Tensor
     total: torch.Tensor
+    entropy: torch.Tensor
     approx_kl: torch.Tensor
     policy_clipfrac: torch.Tensor
     value_clipfrac: torch.Tensor
@@ -50,17 +54,24 @@ class PPOUpdate(NamedTuple):
     actor: torch.Tensor
     critic: torch.Tensor
     total: torch.Tensor
+    entropy: torch.Tensor
     approx_kl: torch.Tensor
     policy_clipfrac: torch.Tensor
     value_clipfrac: torch.Tensor
+    explained_variance: torch.Tensor
 
     @classmethod
-    def from_minibatches(cls, minibatches: list[MinibatchLosses]) -> "PPOUpdate":
+    def from_minibatches(
+        cls, minibatches: list[MinibatchLosses], rollout: Rollout
+    ) -> "PPOUpdate":
         last = minibatches[-1]
         return cls(
             actor=last.actor,
             critic=last.critic,
             total=last.total,
+            entropy=torch.stack(
+                [minibatch.entropy for minibatch in minibatches]
+            ).mean(),
             approx_kl=last.approx_kl,
             policy_clipfrac=torch.stack(
                 [minibatch.policy_clipfrac for minibatch in minibatches]
@@ -68,6 +79,9 @@ class PPOUpdate(NamedTuple):
             value_clipfrac=torch.stack(
                 [minibatch.value_clipfrac for minibatch in minibatches]
             ).mean(),
+            explained_variance=compute_explained_variance(
+                rollout.values, rollout.targets
+            ),
         )
 
 
@@ -114,10 +128,20 @@ def compute_losses(
         actor_loss,
         critic_loss,
         total_loss,
+        entropy,
         approx_kl,
         policy_clipfrac,
         value_clipfrac,
     )
+
+
+def compute_explained_variance(
+    values: torch.Tensor, value_targets: torch.Tensor
+) -> torch.Tensor:
+    target_variance = value_targets.var(correction=0)
+    if target_variance == 0:
+        return torch.zeros_like(target_variance)
+    return 1 - (value_targets - values).var(correction=0) / target_variance
 
 
 def annealed_learning_rate(
@@ -270,9 +294,12 @@ class PPOTrainer:
                         episode=self.episode,
                         loss=losses.actor.item(),
                         critic_loss=losses.critic.item(),
+                        entropy=losses.entropy.item(),
                         approx_kl=losses.approx_kl.item(),
                         policy_clipfrac=losses.policy_clipfrac.item(),
                         value_clipfrac=losses.value_clipfrac.item(),
+                        explained_variance=losses.explained_variance.item(),
+                        learning_rate=float(self.optimizer.param_groups[0]["lr"]),
                         ep_reward=avg_ep_reward,
                         length=self.last_length,
                     ),
@@ -378,7 +405,7 @@ class PPOTrainer:
                 )
                 self.optimizer.step()
 
-        return PPOUpdate.from_minibatches(minibatch_losses)
+        return PPOUpdate.from_minibatches(minibatch_losses, rollout)
 
 
 def train_ppo(
