@@ -203,7 +203,7 @@ def test_from_a2c_vectorized_config_carries_the_shared_fields() -> None:
             gae_lambda=0.8,
             entropy_coef=0.02,
             value_coef=0.25,
-            normalize_advantages=True,
+            normalize_advantages=False,
             anneal_lr=False,
             eval_max_episode_steps=200,
             eval_every_n_iters=5,
@@ -219,7 +219,7 @@ def test_from_a2c_vectorized_config_carries_the_shared_fields() -> None:
     assert ppo.gae_lambda == 0.8
     assert ppo.entropy_coef == 0.02
     assert ppo.value_coef == 0.25
-    assert ppo.normalize_advantages is True
+    assert ppo.normalize_advantages is False
     assert ppo.anneal_lr is False
     assert ppo.eval_max_episode_steps == 200
     assert ppo.eval_every_n_iters == 5
@@ -246,9 +246,9 @@ def test_from_a2c_vectorized_config_takes_one_minibatch() -> None:
 
 
 def test_ppo_config_accepts_num_minibatches_dividing_num_envs() -> None:
-    config = PPOConfig(num_envs=8, num_minibatches=4)
+    config = PPOConfig(num_envs=8, num_minibatches=2)
 
-    assert config.num_minibatches == 4
+    assert config.num_minibatches == 2
 
 
 def test_ppo_config_rejects_num_minibatches_not_dividing_num_envs() -> None:

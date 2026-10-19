@@ -202,7 +202,7 @@ class PPOConfig(A2CVectorizedConfig):
         int,
         tyro.conf.arg(help="Times every collected sequence is trained on"),
         Field(ge=1),
-    ] = 1
+    ] = 4
     num_minibatches: Annotated[
         int,
         tyro.conf.arg(
@@ -212,7 +212,7 @@ class PPOConfig(A2CVectorizedConfig):
             )
         ),
         Field(ge=1),
-    ] = 1
+    ] = 4
     policy_clip_coef: Annotated[
         float,
         tyro.conf.arg(help="Half-width of the band the importance ratio is held to"),
@@ -231,6 +231,7 @@ class PPOConfig(A2CVectorizedConfig):
         ),
         Field(gt=0),
     ] = None
+    normalize_advantages: bool = True
 
     @model_validator(mode="after")
     def _validate_num_minibatches(self) -> "PPOConfig":
