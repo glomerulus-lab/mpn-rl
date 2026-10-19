@@ -40,6 +40,7 @@ class ActorCriticNet(nn.Module):
         m_detach: Literal["none", "update", "all"] = "none",
         random_proj_dim: int | None = None,
         input_noise_scale: float = 0.0,
+        head_type: Literal["deep", "shallow"] = "deep",
     ):
         super().__init__()
         self.core = RecurrentCore(
@@ -58,17 +59,25 @@ class ActorCriticNet(nn.Module):
             random_proj_dim=random_proj_dim,
             input_noise_scale=input_noise_scale,
         )
-        self.postprocessor = nn.Sequential(nn.Linear(hidden_dim, 64), nn.ReLU())
-        self.actor = nn.Sequential(
-            nn.Linear(64, 64),
-            nn.Tanh(),
-            nn.Linear(64, output_dim),
-        )
-        self.critic = nn.Sequential(
-            nn.Linear(64, 64),
-            nn.Tanh(),
-            nn.Linear(64, 1),
-        )
+        self.postprocessor: nn.Module
+        self.actor: nn.Module
+        self.critic: nn.Module
+        if head_type == "deep":
+            self.postprocessor = nn.Sequential(nn.Linear(hidden_dim, 64), nn.ReLU())
+            self.actor = nn.Sequential(
+                nn.Linear(64, 64),
+                nn.Tanh(),
+                nn.Linear(64, output_dim),
+            )
+            self.critic = nn.Sequential(
+                nn.Linear(64, 64),
+                nn.Tanh(),
+                nn.Linear(64, 1),
+            )
+        else:
+            self.postprocessor = nn.Identity()
+            self.actor = nn.Linear(hidden_dim, output_dim)
+            self.critic = nn.Linear(hidden_dim, 1)
 
     def forward(self, x: torch.Tensor, state: torch.Tensor | tuple | list | None):
         out, state = self.core(x, state)

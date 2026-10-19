@@ -3,7 +3,15 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from mpn_rl.envs import make_a2c_env, make_atari_env, make_neurogym_env
+import torch
+
+from mpn_rl.envs import (
+    load_model_from_config,
+    make_a2c_env,
+    make_atari_env,
+    make_neurogym_env,
+)
+from mpn_rl.models.supervised import SupervisedNet
 
 
 def _get_frames(env: Any, actions: list[int]) -> npt.NDArray[Any]:
@@ -154,3 +162,29 @@ def test_make_a2c_env_dispatches_neurogym_by_name() -> None:
     env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
     shape = env.observation_space.shape
     assert shape is not None and len(shape) == 1
+
+
+def test_load_model_from_config_builds_the_requested_head() -> None:
+    model = load_model_from_config(  # type: ignore[no-untyped-call]
+        {"env_name": "GoNogo-v0", "hidden_dim": 8, "head_type": "shallow"},
+        torch.device("cpu"),
+    )
+
+    assert model.actor.state_dict()["weight"].shape[1] == 8
+
+
+def test_load_model_from_config_defaults_to_the_deep_head() -> None:
+    model = load_model_from_config(  # type: ignore[no-untyped-call]
+        {"env_name": "GoNogo-v0", "hidden_dim": 8}, torch.device("cpu")
+    )
+
+    assert model.actor.state_dict()["0.weight"].shape[1] == 64
+
+
+def test_load_model_from_config_builds_a_supervised_model() -> None:
+    model = load_model_from_config(  # type: ignore[no-untyped-call]
+        {"env_name": "GoNogo-v0", "hidden_dim": 8, "algorithm": "supervised"},
+        torch.device("cpu"),
+    )
+
+    assert isinstance(model, SupervisedNet)

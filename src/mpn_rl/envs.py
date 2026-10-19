@@ -193,5 +193,9 @@ def load_model_from_config(config, device):
     if algorithm == "supervised":
         model = SupervisedNet(input_dim=obs_shape[0], **model_kwargs).to(device)
     else:
-        model = ActorCriticNet(obs_shape=obs_shape, **model_kwargs).to(device)
+        model = ActorCriticNet(
+            obs_shape=obs_shape,
+            head_type=config.get("head_type", "deep"),
+            **model_kwargs,
+        ).to(device)
     return model

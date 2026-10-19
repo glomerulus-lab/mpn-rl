@@ -340,6 +340,12 @@ class TrainConfig(BaseModel, extra="forbid"):
 
     hidden_dim: int = Field(128, ge=1)
     num_layers: int = Field(1, ge=1)
+    head_type: Annotated[
+        Literal["deep", "shallow"],
+        tyro.conf.arg(
+            help="Actor/critic head depth; shallow reads the core output directly"
+        ),
+    ] = "deep"
     random_proj_dim: Annotated[
         int | None,
         tyro.conf.arg(

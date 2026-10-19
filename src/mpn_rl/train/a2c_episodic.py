@@ -90,6 +90,7 @@ def train_a2c_episodic(
         num_layers=args.num_layers,
         random_proj_dim=args.random_proj_dim,
         input_noise_scale=args.input_noise_scale,
+        head_type=args.head_type,
         **args.model.model_dump(),
     ).to(device)
 
