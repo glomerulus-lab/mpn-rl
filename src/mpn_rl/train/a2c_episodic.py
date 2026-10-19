@@ -140,13 +140,13 @@ def train_a2c_episodic(
 
         for step in range(algorithm.max_episode_steps):
             obs_t = torch.FloatTensor(obs).unsqueeze(0).to(device)
-            policy_dist, value, state = model(obs_t, state)
+            logits, value, state = model(obs_t, state)
+            probs = torch.softmax(logits, dim=-1)
             action = int(
-                np.random.choice(
-                    action_dim, p=policy_dist.detach().cpu().numpy().squeeze()
-                )
+                np.random.choice(action_dim, p=probs.detach().cpu().numpy().squeeze())
             )
-            log_prob = torch.log(policy_dist.squeeze(0)[action])
+            cat = torch.distributions.Categorical(logits=logits.squeeze(0))
+            log_prob = cat.log_prob(torch.tensor(action, device=logits.device))
             next_obs, reward, terminated, truncated, _ = env.step(action)
             done = terminated or truncated
             total_frames += 1
@@ -156,9 +156,7 @@ def train_a2c_episodic(
             chunk_values.append(value)
             chunk_rewards.append(reward)
             chunk_dones.append(float(done))
-            chunk_entropies.append(
-                -(policy_dist * torch.log(policy_dist + 1e-8)).sum(-1)
-            )
+            chunk_entropies.append(cat.entropy())
 
             obs = next_obs
 

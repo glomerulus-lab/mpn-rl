@@ -34,3 +34,28 @@ def test_oracle_clears_ceiling(task: str, min_reward: float) -> None:
     rewards, _ = evaluate_actorcritic(GTOracle(env), env, 10, 500, torch.device("cpu"))
     env.close()  # type: ignore[no-untyped-call]
     assert float(np.mean(rewards)) >= min_reward - 1e-6
+
+
+def test_gt_oracle_gives_the_ground_truth_action_a_zero_logit() -> None:
+    env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
+    obs, _ = env.reset(seed=0)
+    oracle = GTOracle(env)
+    ground_truth = int(env.unwrapped.gt_now)  # type: ignore[attr-defined]
+
+    logits, _, _ = oracle(torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0), None)
+    env.close()  # type: ignore[no-untyped-call]
+
+    assert logits[0, ground_truth].item() == 0.0
+
+
+def test_gt_oracle_gives_every_other_action_an_infinite_negative_logit() -> None:
+    env = make_a2c_env("GoNogo-v0", seed=0, training=False, env_kwargs={})
+    obs, _ = env.reset(seed=0)
+    oracle = GTOracle(env)
+    ground_truth = int(env.unwrapped.gt_now)  # type: ignore[attr-defined]
+
+    logits, _, _ = oracle(torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0), None)
+    env.close()  # type: ignore[no-untyped-call]
+
+    others = [v for i, v in enumerate(logits[0].tolist()) if i != ground_truth]
+    assert others == [-float("inf")] * len(others)

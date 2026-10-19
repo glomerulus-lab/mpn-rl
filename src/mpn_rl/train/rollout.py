@@ -63,8 +63,8 @@ def collect_rollout(
     dones: list[torch.Tensor] = []
     episode_stats: list[EpisodeStat] = []
     for _ in range(num_steps):
-        dist, value, next_state = model(obs, state)
-        cat = torch.distributions.Categorical(probs=dist)
+        logits, value, next_state = model(obs, state)
+        cat = torch.distributions.Categorical(logits=logits)
         action = cat.sample()
 
         next_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
@@ -140,8 +140,8 @@ def replay_rollout(*, model: ActorCriticNet, rollout: Rollout) -> Replay:
     state = rollout.initial_state
     num_steps, *_ = rollout.obs.shape
     for t in range(num_steps):
-        dist, value, next_state = model(rollout.obs[t], state)
-        cat = torch.distributions.Categorical(probs=dist)
+        logits, value, next_state = model(rollout.obs[t], state)
+        cat = torch.distributions.Categorical(logits=logits)
         log_probs.append(cat.log_prob(rollout.actions[t]))
         entropies.append(cat.entropy())
         values.append(value.squeeze(-1))

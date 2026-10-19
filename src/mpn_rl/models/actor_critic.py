@@ -14,10 +14,10 @@ class ActorCriticNet(nn.Module):
     Structure:
         RecurrentCore (optional input projection → RNN / LSTM / MPN)
           → postprocessor: Linear(hidden_dim, 64) + ReLU
-          → actor:  Linear(64, 64) → Linear(64, output_dim) → Softmax
+          → actor:  Linear(64, 64) → Linear(64, output_dim)
           → critic: Linear(64, 64) → Linear(64, 1)
 
-    forward(x, state) → (policy_dist, value, new_state)
+    forward(x, state) → (logits, value, new_state)
         x:     (batch, input_dim) for vector obs, (batch, 1, 84, 84) for images
         state: core recurrent state (None to reset). For rnn it is the hidden
                tensor, for lstm the (h, c) tuple, for mpn a list of M matrices.
@@ -63,7 +63,6 @@ class ActorCriticNet(nn.Module):
             nn.Linear(64, 64),
             nn.Tanh(),
             nn.Linear(64, output_dim),
-            nn.Softmax(dim=-1),
         )
         self.critic = nn.Sequential(
             nn.Linear(64, 64),

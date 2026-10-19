@@ -64,8 +64,8 @@ def render_to_plot(args: RenderConfig):
         ):
             observations.append(obs.copy())
             x = torch.FloatTensor(obs).unsqueeze(0)
-            policy_dist, _, state = model(x, state)
-            action = int(policy_dist.squeeze(0).argmax().item())
+            logits, _, state = model(x, state)
+            action = int(logits.squeeze(0).argmax().item())
             obs, reward, terminated, truncated, _ = env.step(action)
             actions.append(action)
             rewards.append(reward)

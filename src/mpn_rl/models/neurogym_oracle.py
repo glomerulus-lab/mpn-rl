@@ -24,6 +24,6 @@ class GTOracle(torch.nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, None]:
         assert obs_t.shape[0] == 1, "GTOracle is bound to one env; batch must be 1"
         action = int(self._env.unwrapped.gt_now)  # type: ignore[attr-defined]
-        dist = torch.zeros(1, self._num_actions, device=obs_t.device)
-        dist[0, action] = 1.0
-        return dist, torch.zeros(1, 1, device=obs_t.device), None
+        logits = torch.full((1, self._num_actions), -torch.inf, device=obs_t.device)
+        logits[0, action] = 0.0
+        return logits, torch.zeros(1, 1, device=obs_t.device), None

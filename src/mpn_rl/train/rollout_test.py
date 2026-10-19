@@ -391,3 +391,27 @@ def test_select_rollout_envs_takes_from_every_field() -> None:
     assert torch.equal(subset.dones, torch.tensor([[0.0, 1.0], [0.0, 0.0]]))
     assert torch.equal(subset.advantages, torch.tensor([[63.0, 62.0], [66.0, 65.0]]))
     assert torch.equal(subset.targets, torch.tensor([[73.0, 72.0], [76.0, 75.0]]))
+
+
+def test_replay_rollout_log_probs_are_the_log_softmax_of_the_model_output() -> None:
+    envs = make_envs([[0.0, 1.0, 2.0, 3.0, 4.0]], [[5.0, 6.0, 7.0, 8.0, 9.0]])
+    obs, _ = envs.reset(seed=0)
+    model = make_model(envs)
+
+    rollout, _, _, _ = collect_rollout(
+        model=model,
+        envs=envs,
+        obs=torch.as_tensor(obs, dtype=torch.float32),
+        state=None,
+        num_steps=2,
+        gamma=0.99,
+        gae_lambda=0.95,
+        device=torch.device("cpu"),
+    )
+    replay = replay_rollout(model=model, rollout=rollout)
+
+    logits, _, _ = model(rollout.obs[0], rollout.initial_state)
+    expected = torch.log_softmax(logits, dim=-1).gather(
+        -1, rollout.actions[0].unsqueeze(-1)
+    )
+    assert torch.allclose(replay.log_probs[0], expected.squeeze(-1))

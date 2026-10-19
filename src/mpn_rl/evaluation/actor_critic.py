@@ -27,8 +27,8 @@ def _run_episode(
     ep_length = 0
     for _ in range(max_steps):
         obs_t = torch.FloatTensor(np.asarray(obs)).unsqueeze(0).to(device)
-        policy_dist, _, state = model(obs_t, state)
-        action = int(policy_dist.argmax(-1).item())
+        logits, _, state = model(obs_t, state)
+        action = int(logits.argmax(-1).item())
         obs, reward, terminated, truncated, _ = env.step(action)
         ep_reward += float(reward)
         ep_length += 1
