@@ -18,6 +18,7 @@ from mpn_rl.nn.recurrent_core import RecurrentState
 from mpn_rl.seeding import seed_rngs, spawn_seeds
 from mpn_rl.train.advantages import normalize_advantages
 from mpn_rl.train.rollout import (
+    Replay,
     Rollout,
     collect_rollout,
     replay_rollout,
@@ -87,19 +88,19 @@ class PPOUpdate(NamedTuple):
 
 def compute_losses(
     *,
-    log_probs: torch.Tensor,
-    old_log_probs: torch.Tensor,
-    advantages: torch.Tensor,
-    values: torch.Tensor,
-    old_values: torch.Tensor,
-    value_targets: torch.Tensor,
-    entropy: torch.Tensor,
+    rollout: Rollout,
+    replay: Replay,
+    normalize: bool,
     value_coef: float,
     entropy_coef: float,
     policy_clip_coef: float,
     value_clip_coef: float | None,
 ) -> MinibatchLosses:
-    logratio = log_probs - old_log_probs
+    advantages = (
+        normalize_advantages(rollout.advantages) if normalize else rollout.advantages
+    )
+    entropy = replay.entropies.mean()
+    logratio = replay.log_probs - rollout.log_probs
     ratio = logratio.exp()
     unclipped_actor_loss = -advantages * ratio
     clipped_actor_loss = -advantages * ratio.clamp(
@@ -107,22 +108,24 @@ def compute_losses(
     )
     actor_loss = torch.max(unclipped_actor_loss, clipped_actor_loss).mean()
     if value_clip_coef is None:
-        critic_loss = 0.5 * F.mse_loss(values, value_targets)
+        critic_loss = 0.5 * F.mse_loss(replay.values, rollout.targets)
     else:
-        clipped_values = old_values + (values - old_values).clamp(
+        clipped_values = rollout.values + (replay.values - rollout.values).clamp(
             -value_clip_coef, value_clip_coef
         )
-        unclipped_critic_loss = (values - value_targets) ** 2
-        clipped_critic_loss = (clipped_values - value_targets) ** 2
+        unclipped_critic_loss = (replay.values - rollout.targets) ** 2
+        clipped_critic_loss = (clipped_values - rollout.targets) ** 2
         critic_loss = 0.5 * torch.max(unclipped_critic_loss, clipped_critic_loss).mean()
     total_loss = actor_loss + value_coef * critic_loss - entropy_coef * entropy
     with torch.no_grad():
         approx_kl = ((ratio - 1) - logratio).mean()
         policy_clipfrac = ((ratio - 1.0).abs() > policy_clip_coef).float().mean()
         value_clipfrac = (
-            torch.zeros((), device=values.device)
+            torch.zeros((), device=replay.values.device)
             if value_clip_coef is None
-            else ((values - old_values).abs() > value_clip_coef).float().mean()
+            else ((replay.values - rollout.values).abs() > value_clip_coef)
+            .float()
+            .mean()
         )
     return MinibatchLosses(
         actor_loss,
@@ -377,20 +380,12 @@ class PPOTrainer:
                     start : start + self.envs_per_minibatch
                 ]
                 minibatch_rollout = select_rollout_envs(rollout, env_indices)
-                minibatch_advantages = minibatch_rollout.advantages
-                if self.algorithm.normalize_advantages:
-                    minibatch_advantages = normalize_advantages(minibatch_advantages)
-
                 replay = replay_rollout(model=self.model, rollout=minibatch_rollout)
 
                 losses = compute_losses(
-                    log_probs=replay.log_probs,
-                    old_log_probs=minibatch_rollout.log_probs,
-                    advantages=minibatch_advantages,
-                    values=replay.values,
-                    old_values=minibatch_rollout.values,
-                    value_targets=minibatch_rollout.targets,
-                    entropy=replay.entropies.mean(),
+                    rollout=minibatch_rollout,
+                    replay=replay,
+                    normalize=self.algorithm.normalize_advantages,
                     value_coef=self.algorithm.value_coef,
                     entropy_coef=self.algorithm.entropy_coef,
                     policy_clip_coef=self.algorithm.policy_clip_coef,
